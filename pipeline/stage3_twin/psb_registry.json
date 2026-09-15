@@ -1,0 +1,862 @@
+{
+  "version": "0.2-extended",
+  "last_updated": "2026-09-09T00:00:00Z",
+  "note": "Extended PSB registry covering all major Indian scheduled commercial banks and UPI apps. Package names are sourced from public Play Store listings. cert_sha256_fingerprint, cert_issuer, sha256, version_name/code, and apk_path MUST be measured from official APKs before production use (see bankshield_app_twin_and_datasets.md §2.6). Empty strings mean 'not yet recorded' — Level 1 cert comparison will return NO_REFERENCE (score=0) until populated.",
+  "known_malicious_certs": [],
+  "apps": [
+    {
+      "bank": "State Bank of India",
+      "app_name": "YONO SBI",
+      "package_name": "com.sbi.lotus",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_CONTACTS",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "onlinesbi.sbi",
+        "www.onlinesbi.sbi",
+        "yono.sbi",
+        "retail.onlinesbi.sbi",
+        "corporate.onlinesbi.sbi"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "State Bank of India",
+      "app_name": "SBI FreedomPlus",
+      "package_name": "com.sbi.SBIFreedomPlus",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE"
+      ],
+      "hardcoded_endpoints": [
+        "onlinesbi.sbi",
+        "www.onlinesbi.sbi"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "HDFC Bank",
+      "app_name": "HDFC Bank MobileBanking",
+      "package_name": "com.snapwork.hdfc",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.READ_CONTACTS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "hardcoded_endpoints": [
+        "www.hdfcbank.com",
+        "netbanking.hdfcbank.com",
+        "api.hdfcbank.com",
+        "mobilebanking.hdfcbank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "ICICI Bank",
+      "app_name": "iMobile Pay",
+      "package_name": "com.icici.mobile",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.READ_CONTACTS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.icicibank.com",
+        "ibank.icicibank.com",
+        "api.icicibank.com",
+        "infinity.icicibank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Axis Bank",
+      "app_name": "Axis Mobile",
+      "package_name": "com.axis.mobile",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.READ_CONTACTS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.axisbank.com",
+        "netbanking.axisbank.co.in",
+        "api.axisbank.com",
+        "mobilebanking.axisbank.co.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Kotak Mahindra Bank",
+      "app_name": "Kotak Mobile Banking",
+      "package_name": "com.msf.kbank.mobile",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.kotak.com",
+        "netbanking.kotak.com",
+        "api.kotak.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Punjab National Bank",
+      "app_name": "PNB ONE",
+      "package_name": "com.pnb.app",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.READ_CONTACTS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.pnbindia.in",
+        "netpnb.pnbindia.in",
+        "api.pnbindia.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Bank of Baroda",
+      "app_name": "bob World",
+      "package_name": "com.snapwork.bob",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.bankofbaroda.in",
+        "bob.world",
+        "api.bankofbaroda.in",
+        "mobilebanking.bankofbaroda.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Union Bank of India",
+      "app_name": "Union Bank Mobile",
+      "package_name": "com.unionbank.mobile",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.unionbankofindia.co.in",
+        "netbanking.unionbankofindia.co.in",
+        "api.unionbankofindia.co.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Bank of India",
+      "app_name": "BOI Mobile",
+      "package_name": "com.bankofindia.BOIMobile",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.bankofindia.co.in",
+        "netbanking.bankofindia.co.in",
+        "api.bankofindia.co.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Central Bank of India",
+      "app_name": "Central Bank Mobile",
+      "package_name": "com.centralbank.CBI",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.centralbankofindia.co.in",
+        "netbanking.centralbankofindia.co.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Bank of Maharashtra",
+      "app_name": "MahaPlus",
+      "package_name": "com.kiya.mahaplus",
+      "version_name": "1.0.28",
+      "version_code": "43",
+      "sha256": "ba5682081225e0c29b3976feb14f52c94c22fb727d8f7237a9ca30cd8c7ad253",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "Kiya.ai",
+      "note": "App built by Kiya.ai (third-party fintech vendor) for Bank of Maharashtra. Signing cert belongs to Kiya.ai — cert_not_psb will be 1 until cert_sha256_fingerprint is populated from the official APK.",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_CONTACTS",
+        "android.permission.GET_ACCOUNTS"
+      ],
+      "hardcoded_endpoints": [
+        "www.bankofmaharashtra.in",
+        "mobilebanking.bankofmaharashtra.in",
+        "mahabank.co.in",
+        "kiya.ai"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Indian Bank",
+      "app_name": "IndOASIS",
+      "package_name": "com.IndianBank.MobileApp",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.indianbank.in",
+        "netbanking.indianbank.in",
+        "indianbank.net.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Canara Bank",
+      "app_name": "Candi Mobile Banking",
+      "package_name": "com.canarabank.mobility",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.canarabank.in",
+        "canarabank.in",
+        "netbanking.canarabank.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Indian Overseas Bank",
+      "app_name": "IOB Mobile",
+      "package_name": "com.iob.mobilebanking",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.iob.in",
+        "netbanking.iob.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "IDFC FIRST Bank",
+      "app_name": "IDFC FIRST Bank Mobile Banking",
+      "package_name": "com.idfcfirstbank.optimus",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.READ_CONTACTS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "hardcoded_endpoints": [
+        "www.idfcfirstbank.com",
+        "netbanking.idfcfirstbank.com",
+        "api.idfcfirstbank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Yes Bank",
+      "app_name": "YES MOBILE",
+      "package_name": "com.yesbank.mobilebanking",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.READ_CONTACTS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.yesbank.in",
+        "netbanking.yesbank.in",
+        "api.yesbank.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "IndusInd Bank",
+      "app_name": "IndusMobile",
+      "package_name": "com.indusind.mobileapp",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.READ_CONTACTS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "hardcoded_endpoints": [
+        "www.indusind.com",
+        "netbanking.indusind.com",
+        "api.indusind.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Federal Bank",
+      "app_name": "FedMobile",
+      "package_name": "com.fedbank.federalbankmobile",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.READ_CONTACTS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.federalbank.co.in",
+        "netbanking.federalbank.co.in",
+        "api.federalbank.co.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "RBL Bank",
+      "app_name": "RBL MoBank+",
+      "package_name": "com.rblbank.mobank",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.READ_CONTACTS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.rblbank.com",
+        "netbanking.rblbank.com",
+        "api.rblbank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Bandhan Bank",
+      "app_name": "Bandhan Bank mBandhan",
+      "package_name": "com.bandhanbank.mobile",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.bandhanbank.com",
+        "mbanking.bandhanbank.com",
+        "api.bandhanbank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "UCO Bank",
+      "app_name": "UCO mBanking Plus",
+      "package_name": "com.ucobank.mbanking",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.ucobank.com",
+        "netbanking.ucobank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Punjab & Sind Bank",
+      "app_name": "PSB mBanking",
+      "package_name": "com.psbank.mbanking",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.punjabandsindbank.co.in",
+        "netbanking.punjabandsindbank.co.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "South Indian Bank",
+      "app_name": "SIB Mirror+",
+      "package_name": "com.sib.sibmirrorplus",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.southindianbank.com",
+        "mbanking.southindianbank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Karnataka Bank",
+      "app_name": "KBL Mobile Plus",
+      "package_name": "com.kbl.kblmobileplus",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.karnatakabank.com",
+        "kblnet.karnatakabank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "City Union Bank",
+      "app_name": "CUB Mobile Banking",
+      "package_name": "com.cityunionbank.cubmobile",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.cityunionbank.com",
+        "netbanking.cityunionbank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Dhanlaxmi Bank",
+      "app_name": "DLB Mobile Banking",
+      "package_name": "com.dhanlaxmibank.mobilebanking",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.dhanbank.com",
+        "netbanking.dhanbank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Saraswat Bank",
+      "app_name": "Saraswat Bank Mobile Banking",
+      "package_name": "com.saraswatbank.mobilebanking",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.saraswatbank.com",
+        "netbanking.saraswatbank.com"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Tamilnad Mercantile Bank",
+      "app_name": "TMB Mobile Banking",
+      "package_name": "com.tmbank.mobilebanking",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.tmbank.in",
+        "netbanking.tmbank.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "CSB Bank",
+      "app_name": "CSB Bank Mobile Banking",
+      "package_name": "com.csb.mobilebanking",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE",
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ],
+      "hardcoded_endpoints": [
+        "www.csb.co.in",
+        "netbanking.csb.co.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    },
+    {
+      "bank": "Nainital Bank",
+      "app_name": "Nainital Bank Mobile Banking",
+      "package_name": "com.nainitalbank.mobilebanking",
+      "version_name": "",
+      "version_code": "",
+      "sha256": "",
+      "apk_path": "",
+      "cert_sha256_fingerprint": "",
+      "cert_issuer": "",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.VIBRATE"
+      ],
+      "hardcoded_endpoints": [
+        "www.nainitalbank.co.in",
+        "netbanking.nainitalbank.co.in"
+      ],
+      "resource_phash_corpus": {},
+      "class_inventory": {}
+    }
+  ]
+}

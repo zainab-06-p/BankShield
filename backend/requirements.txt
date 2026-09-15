@@ -1,0 +1,51 @@
+# ── Web Framework ────────────────────────────────────────────────────────────
+fastapi==0.111.0
+uvicorn[standard]==0.30.1
+python-multipart==0.0.9     # File upload handling
+
+# ── Async Task Queue ─────────────────────────────────────────────────────────
+celery==5.4.0
+redis==5.0.4
+
+# ── Database (MongoDB — Motor async + PyMongo sync) ─────────────────────────
+motor==3.4.0
+pymongo==4.8.0
+
+# ── APK Analysis (Stage 1 + Stage 2) ────────────────────────────────────────
+python-magic==0.4.27        # File type detection (requires libmagic1)
+androguard==3.3.5           # Certificate + manifest parsing (Stage 2)
+cryptography==42.0.8        # Certificate DER parsing (Stage 2)
+
+# ── App Twin Detection (Stage 3) ───────────────────────────────────────────
+Pillow>=10.0.0              # UI resource perceptual hashing (Stage 3 L4)
+
+# ── VirusTotal Lookup (Stage 4) ────────────────────────────────────────────
+httpx==0.28.1               # VirusTotal v3 API calls
+
+# ── Feature Extraction (Stage 5) ────────────────────────────────────────────
+numpy==2.2.6                # 52-dimensional feature vector building
+
+# ── ML Risk Scoring (Stage 6) ───────────────────────────────────────────────
+scikit-learn==1.7.2         # RF base model + LogisticRegression meta-learner
+xgboost==3.2.0              # XGBoost base model (multi:softprob)
+joblib==1.5.3               # model artifact serialization
+shap==0.49.1                # TreeExplainer attribution (optional at runtime)
+
+# ── Validation ───────────────────────────────────────────────────────────────
+pydantic==2.7.4
+pydantic-settings==2.3.1
+
+# ── Utilities ────────────────────────────────────────────────────────────────
+python-dotenv==1.0.1
+loguru==0.7.2               # Structured logging
+aiofiles==23.2.1            # Async file I/O
+
+# ── Stage 8: Knowledge Graph (Neo4j) ────────────────────────────────────────
+neo4j==5.26.0               # Bolt driver for the fraud-campaign graph
+
+# ── Stage 9: Report Generation (PDF + IOCs) ────────────────────────────────
+reportlab>=4.2.0            # CERT-In-ready PDF threat reports
+
+# ── Testing ──────────────────────────────────────────────────────────────────
+pytest==8.2.2
+pytest-asyncio==0.23.7

@@ -1,0 +1,99 @@
+import json
+
+import pytest
+
+from pipeline.stage3_twin.engine import AppTwinEngine
+
+REGISTRY = {
+    "version": "test",
+    "last_updated": "2026-01-01T00:00:00Z",
+    "known_malicious_certs": [],
+    "apps": [
+        {
+            "bank": "Bank of India",
+            "app_name": "BOI Mobile",
+            "package_name": "com.bankofindia.BOIMobile",
+            "version_name": "3.2.1",
+            "version_code": "321",
+            "sha256": "",
+            "apk_path": "",
+            "cert_sha256_fingerprint": "3A:F1:22:44:AA:BB:CC:DD:EE:FF:11:22:33:44:55:66:77:88:99:00:AA:BB:CC:DD:EE:FF:11:22:33:44:55:66",
+            "cert_issuer": "O=Bank of India",
+            "permissions": ["android.permission.INTERNET", "android.permission.CAMERA"],
+            "hardcoded_endpoints": ["netbanking.bankofindia.co.in"],
+            "resource_phash_corpus": {},
+            "class_inventory": {"class_names": ["com.bankofindia.mobile.LoginActivity"]},
+        }
+    ],
+}
+
+
+def _write_registry(tmp_path) -> str:
+    path = tmp_path / "psb_registry.json"
+    path.write_text(json.dumps(REGISTRY))
+    return str(path)
+
+
+def _static_result(pkg="com.bankofindia.BOIMobile", cert_fp="7B:22:FF:00:AA:BB:CC:DD:EE:FF:11:22:33:44:55:66:77:88:99:00:AA:BB:CC:DD:EE:FF:11:22:33:44:55:66"):
+    # Default cert_fp deliberately differs from the registry cert — a
+    # re-signed clone uses the attacker's key.
+    return {
+        "manifest": {
+            "package_name": pkg,
+            "permissions": ["android.permission.INTERNET", "android.permission.CAMERA",
+                            "android.permission.READ_SMS"],
+            "exported_components": [{"name": ".SmsReceiver", "type": "receiver", "exported": True, "permission": None}],
+        },
+        "certificate": {
+            "sha256_fingerprint": cert_fp,
+            "issuer": "CN=Test",
+            "is_self_signed": True,
+            "is_debug_cert": True,
+        },
+        "strings": {"findings": {"url_http": ["http://netbanking.bankofindia.co.in/", "http://185.22.33.44/collect"], "ip_address": ["185.22.33.44"]}},
+    }
+
+
+def test_exact_package_match_identified(tmp_path):
+    engine = AppTwinEngine(_write_registry(tmp_path))
+    candidate = engine._identify_candidate(_static_result())
+    assert candidate is not None
+    assert candidate["package_name"] == "com.bankofindia.BOIMobile"
+
+
+def test_typosquat_match_identified(tmp_path):
+    engine = AppTwinEngine(_write_registry(tmp_path))
+    candidate = engine._identify_candidate(_static_result(pkg="com.bankofinida.BOIMobile"))
+    assert candidate is not None
+    assert candidate["package_name"] == "com.bankofindia.BOIMobile"
+
+
+def test_unrelated_package_no_match(tmp_path):
+    engine = AppTwinEngine(_write_registry(tmp_path))
+    candidate = engine._identify_candidate(_static_result(pkg="org.adaway"))
+    assert candidate is None
+
+
+def test_no_match_returns_no_match_report(tmp_path):
+    engine = AppTwinEngine(_write_registry(tmp_path))
+    result = engine.analyze("/tmp/nonexistent.apk", _static_result(pkg="org.adaway"), "/tmp/w")
+    assert result["status"] == "NO_MATCH"
+    assert result["tamper_risk_score"] == 0
+
+
+def test_matched_runs_all_five_levels(tmp_path):
+    engine = AppTwinEngine(_write_registry(tmp_path))
+    result = engine.analyze("/tmp/nonexistent.apk", _static_result(), str(tmp_path))
+    assert result["status"] == "MATCHED"
+    assert set(result["levels"].keys()) == {"L1", "L2", "L3", "L4", "L5"}
+    assert result["tamper_risk_score"] > 0
+    # Cert mismatch + debug cert + READ_SMS injection must be suspicious.
+    assert result["risk_classification"] in ("CRITICAL", "HIGH", "MEDIUM")
+
+
+def test_cert_mismatch_escalates(tmp_path):
+    engine = AppTwinEngine(_write_registry(tmp_path))
+    static = _static_result(cert_fp="00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00")
+    result = engine.analyze("/tmp/nonexistent.apk", static, str(tmp_path))
+    assert result["levels"]["L1"]["match"] is False
+    assert result["levels"]["L1"]["level_score"] == 100

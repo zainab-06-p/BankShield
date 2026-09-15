@@ -1,0 +1,214 @@
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import FileResponse, StreamingResponse
+import json
+from loguru import logger
+
+from backend.database import get_db
+from backend.worker.pipeline import PENDING_STAGES
+
+router = APIRouter()
+
+
+# Feature names that are permission- or infrastructure-driven and routinely
+# inflate ML risk on otherwise legitimate apps -> classic false-positive inputs.
+_FP_BENIGN_FEATURES = {
+    "perm_read_sms", "perm_receive_sms", "perm_send_sms",
+    "perm_boot_completed", "perm_system_alert", "perm_accessibility",
+    "perm_get_accounts", "perm_record_audio", "perm_read_contacts",
+    "perm_read_call_log", "perm_camera",
+    "manifest_sms_filter", "manifest_boot_filter", "manifest_allow_backup",
+    "manifest_exported_count", "manifest_exported_receivers",
+    "manifest_exported_services", "manifest_exported_activities",
+    "manifest_min_sdk", "manifest_target_sdk",
+    "str_url_count", "str_ip_count", "str_banking_keywords",
+    "cert_self_signed", "cert_is_debug", "cert_not_psb",
+    "cert_validity_days", "cert_days_since_issued",
+}
+
+
+def _flag_name(feature: str) -> str:
+    return (feature or "").split(":")[0].strip()
+
+
+def _features_lookup(features: dict):
+    """Return a helper that reads a named feature's value from the 52-vector."""
+    names = (features or {}).get("feature_names") or []
+    vector = (features or {}).get("feature_vector") or []
+
+    def lookup(name, default=0.0):
+        if name in names:
+            idx = names.index(name)
+            try:
+                return float(vector[idx]) if idx < len(vector) else default
+            except (TypeError, ValueError):
+                return default
+        return default
+
+    return lookup
+
+
+def _analyst_hint(static, twin, vt, ml, features, genai):
+    """Flag likely ML false positives based on corroborating evidence.
+
+    A MEDIUM/HIGH verdict is down-graded (as an *analyst hint*, never an
+    automatic override) when the independent signals disagree: VirusTotal is
+    clean, no C2/tampering is confirmed, the twin engine did not match, and the
+    model's positive drivers are permission/infrastructure features.
+    """
+    risk = (ml or {}).get("risk_class") if isinstance(ml, dict) else None
+    if risk not in ("MEDIUM", "HIGH", "CRITICAL"):
+        return None
+
+    vt = vt or {}
+    twin = twin or {}
+    ml = ml or {}
+    feat_values = _features_lookup(features or {})
+
+    vt_total = vt.get("total_engines") or 0
+    vt_mal = vt.get("malicious_count") or 0
+    vt_clean = vt_total > 0 and vt_mal == 0
+
+    c2_confirmed = feat_values("twin_c2_servers", 0) > 0 or bool(twin.get("c2_servers"))
+    tamper_high = (twin.get("tamper_risk_score") or 0) > 0.5
+    twin_no_match = twin.get("status") in ("NO_MATCH", "DISABLED", None)
+
+    shap = (ml.get("explanation") or {}).get("top_features") or []
+    pos_drivers = [f for f in shap if (f.get("contribution") or 0) > 0.01]
+    benign_drivers = [f for f in pos_drivers if _flag_name(f.get("feature")) in _FP_BENIGN_FEATURES]
+    non_benign_drivers = [f for f in pos_drivers if _flag_name(f.get("feature")) not in _FP_BENIGN_FEATURES]
+
+    # Strongest: clean VT, no confirmed C2/tamper, twin unmatched, and every
+    # positive model driver is a permission/infrastructure feature.
+    if vt_clean and not c2_confirmed and not tamper_high and twin_no_match and benign_drivers and not non_benign_drivers:
+        names = ", ".join(_flag_name(f["feature"]) for f in benign_drivers[:4])
+        return {
+            "flag": "FALSE_POSITIVE",
+            "level": "likely",
+            "title": "Likely false positive",
+            "reason": (
+                f"Model scores {risk}, but VirusTotal is clean ({vt_mal}/{vt_total} engines) and no C2 "
+                f"or tampering was confirmed. The score is driven by permission/infrastructure features "
+                f"({names}) that legitimate apps may declare. Verify against the official source before blocking."
+            ),
+            "permission_driven": True,
+            "vt_clean": True,
+            "drivers": [_flag_name(f["feature"]) for f in benign_drivers[:6]],
+        }
+
+    # Weaker: clean VT and no hard malware signals, but the model is still elevated.
+    if vt_clean and not c2_confirmed and not tamper_high and twin_no_match and risk in ("MEDIUM", "HIGH"):
+        return {
+            "flag": "FALSE_POSITIVE",
+            "level": "possible",
+            "title": "Possible false positive",
+            "reason": (
+                f"Model scores {risk} without confirmed C2 or tampering, and VirusTotal is clean "
+                f"({vt_mal}/{vt_total} engines). Independent detection does not corroborate the ML verdict — "
+                "treat with caution and confirm before blocking."
+            ),
+            "permission_driven": bool(benign_drivers),
+            "vt_clean": True,
+            "drivers": [_flag_name(f["feature"]) for f in benign_drivers[:6]],
+        }
+
+    return None
+
+
+@router.get("/reports/{job_id}")
+async def get_report(job_id: str):
+    """Return the full analysis report for a job.
+
+    Exposes Stages 1–9: intake, static analysis, app-twin detection,
+    VirusTotal, feature extraction, ML risk scoring, GenAI narrative,
+    knowledge graph and generated report artifacts.
+    """
+    async with get_db() as db:
+        job = await db.jobs.find_one({"job_id": job_id})
+        result = await db.analysis_results.find_one({"job_id": job_id})
+
+    if not job:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+
+    def _pick(*keys):
+        for key in keys:
+            val = (job or {}).get(key)
+            if val:
+                return val
+            val = (result or {}).get(key)
+            if val:
+                return val
+        return None
+
+    return {
+        "job_id": job_id,
+        "status": job.get("status", "UNKNOWN"),
+        "intake": _pick("intake"),
+        "static": _pick("static"),
+        "twin": _pick("twin"),
+        "vt": _pick("vt"),
+        "features": _pick("features"),
+        "ml": _pick("ml"),
+        "genai": _pick("genai"),
+        "graph": _pick("graph"),
+        "reports": _pick("reports"),
+        "analyst_hint": _analyst_hint(
+            _pick("static"), _pick("twin"), _pick("vt"),
+            _pick("ml"), _pick("features"), _pick("genai"),
+        ),
+        "pending_stages": PENDING_STAGES,
+    }
+
+
+async def _resolve_artifact(job_id: str, kind: str) -> Path:
+    """Locate a generated artifact (pdf | ioc_json | ioc_stix) on disk.
+
+    Reads the report metadata from MongoDB, falling back to the conventional
+    per-job reports directory so reports survive a DB re-seed.
+    """
+    async with get_db() as db:
+        job = await db.jobs.find_one({"job_id": job_id})
+        result = await db.analysis_results.find_one({"job_id": job_id})
+    reports = (job or {}).get("reports") or (result or {}).get("reports") or {}
+
+    key_map = {
+        "pdf": "pdf_path",
+        "ioc_json": "ioc_json_path",
+        "ioc_stix": "ioc_stix_path",
+    }
+    candidates = [reports.get(key_map[kind])]
+    base = Path("/tmp/bankshield/work") / job_id / "reports"
+    names = {
+        "pdf": f"bankshield_report_{job_id}.pdf",
+        "ioc_json": f"iocs_{job_id}.json",
+        "ioc_stix": f"iocs_{job_id}.stix.json",
+    }
+    candidates.append(str(base / names[kind]))
+
+    for candidate in candidates:
+        if candidate and Path(candidate).exists():
+            return Path(candidate)
+    raise HTTPException(status_code=404, detail=f"{kind} artifact not generated for job {job_id}")
+
+
+@router.get("/reports/{job_id}/pdf")
+async def download_pdf(job_id: str):
+    """Download the CERT-In-ready PDF threat report for a completed job."""
+    path = await _resolve_artifact(job_id, "pdf")
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        filename=path.name,
+    )
+
+
+@router.get("/reports/{job_id}/ioc")
+async def download_ioc(
+    job_id: str,
+    format: str = Query("json", pattern="^(json|stix)$"),
+):
+    """Download the IOC bundle (JSON for SIEM ingestion, or STIX 2.1)."""
+    kind = "ioc_stix" if format == "stix" else "ioc_json"
+    path = await _resolve_artifact(job_id, kind)
+    return FileResponse(path, media_type="application/json", filename=path.name)

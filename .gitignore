@@ -1,0 +1,30 @@
+# Secrets — never commit
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# BankShield-specific
+corpus/apps/
+/tmp/
+
+# Training artifacts are reproducible (seeded) — do not commit the benchmark.
+training/data/
+
+# The Stage 6 runtime ships pre-trained ensemble artifacts (.joblib) so the
+# scorer works out of the box; they are intentionally tracked.
+# pipeline/stage6_ml/models/
+
+# APK samples (never commit real APKs)
+*.apk
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
