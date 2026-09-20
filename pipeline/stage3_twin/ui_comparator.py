@@ -79,13 +79,17 @@ class UIComparator:
             output.update({
                 "status": "NO_REFERENCE",
                 "ui_similarity_score": 0.0,
-                "classification": "UNRELATED",
+                "classification": "UNKNOWN",
                 "level_score": 0,
                 "score_contribution": 0,
             })
             return output
 
         real_paths = list(real_corpus.keys())
+        if not suspicious_corpus:
+            output.update(status="UNAVAILABLE", ui_similarity_score=0.0,
+                          classification="UNKNOWN", level_score=0, score_contribution=0)
+            return output
         matched = 0
         nearest: dict[str, int] = {}
         for sus_path, sus_hash in suspicious_corpus.items():
@@ -98,7 +102,7 @@ class UIComparator:
                 nearest[sus_path] = best_dist
 
         total_real = max(len(real_paths), 1)
-        similarity = round(matched / total_real * 100.0, 2)
+        similarity = round(min(1.0, matched / max(total_real, len(suspicious_corpus))) * 100.0, 2)
 
         output.update({
             "status": "COMPLETED",

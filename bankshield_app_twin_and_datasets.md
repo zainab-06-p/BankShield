@@ -1,3 +1,5 @@
+> **Implementation update:** The historical designs and numerical targets below are not measured production results. See [the current ML audit](docs/ml_accuracy_audit.md) for schema v2, independent labels, grouped evaluation, and deployment restrictions.
+
 # BankShield — App Twin Detection Engine & Dataset Strategy
 
 > **Document Scope**: Technical deep-dive into the App Twin Detection Engine architecture, its five-level comparison pipeline, and the complete dataset acquisition, preprocessing, and model training strategy for achieving production-grade accuracy on Indian PSB clone detection.

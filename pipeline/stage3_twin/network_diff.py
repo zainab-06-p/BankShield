@@ -42,22 +42,23 @@ def _flag_endpoint(endpoint: str) -> dict:
         "type": "IP" if _IP_RE.match(host) else "DOMAIN",
         "external_reputation": "NOT_ENABLED",
         "malicious": False,
+        "suspicious": False,
         "reason": [],
     }
 
     if _IP_RE.match(host):
         if not _is_private_ip(host):
-            result["malicious"] = True
+            result["suspicious"] = True
             result["reason"].append("public IP literal endpoint not in bank corpus")
         return result
 
     lower_host = host
     if any(lower_host.endswith(tld) for tld in SUSPICIOUS_TLDS):
-        result["malicious"] = True
+        result["suspicious"] = True
         result["reason"].append("abuse-prone TLD")
     if any(kw in lower_host for kw in SUSPICIOUS_KEYWORDS):
         result["reason"].append(f"social-engineering keyword '{next(k for k in SUSPICIOUS_KEYWORDS if k in lower_host)}'")
-        result["malicious"] = True
+        result["suspicious"] = True
     return result
 
 
@@ -71,6 +72,10 @@ class NetworkDiffer:
     """
 
     def diff(self, static_result: dict, candidate: dict) -> dict:
+        if "findings" not in (static_result.get("strings") or {}):
+            return {"level": "L5_NETWORK", "status": "UNAVAILABLE", "level_score": 0,
+                    "score_contribution": 0, "injected_endpoints": [],
+                    "injected_endpoints_total": 0, "c2_confirmed": False}
         findings = (static_result.get("strings") or {}).get("findings") or {}
         suspicious_urls = findings.get("url_http") or []
         suspicious_ips = findings.get("ip_address") or []
@@ -85,7 +90,8 @@ class NetworkDiffer:
 
         injected = sorted(suspicious - legitimate)
         flagged = [_flag_endpoint(e) for e in injected]
-        c2_confirmed = any(f["malicious"] for f in flagged)
+        # Local host heuristics cannot establish maliciousness or confirmed C2.
+        c2_confirmed = False
 
         output = {
             "level": "L5_NETWORK",
@@ -96,6 +102,7 @@ class NetworkDiffer:
         }
 
         if not legitimate:
+            output.update(injected_endpoints=[], injected_endpoints_total=0, c2_confirmed=False)
             output["status"] = "NO_REFERENCE"
             output["level_score"] = 0
             output["score_contribution"] = 0

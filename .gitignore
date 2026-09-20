@@ -16,6 +16,9 @@ corpus/apps/
 
 # Training artifacts are reproducible (seeded) — do not commit the benchmark.
 training/data/
+training/runs/
+.test-deps/
+.test-core/
 
 # The Stage 6 runtime ships pre-trained ensemble artifacts (.joblib) so the
 # scorer works out of the box; they are intentionally tracked.

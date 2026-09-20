@@ -3,6 +3,7 @@ from pipeline.stage3_twin.scorer import TwinScorer
 
 def _level(level_score, c2_confirmed=False, ui_sim=0.0, injected=None):
     return {
+        "status": "COMPLETED",
         "level_score": level_score,
         "c2_confirmed": c2_confirmed,
         "ui_similarity_score": ui_sim,

@@ -1,81 +1,82 @@
-# BankShield - Start All Services + Frontend + Backend
-# Run from project root: d:\New folder\BankShield
+# Start BankShield from this checkout: powershell -ExecutionPolicy Bypass -File .\start.ps1
+$ErrorActionPreference = 'Stop'
+$rootDir = $PSScriptRoot
+$pythonExe = Join-Path $rootDir '.venv\Scripts\python.exe'
+$frontendDir = Join-Path $rootDir 'frontend'
+$redisExe = Join-Path $rootDir 'redis\redis-server.exe'
+$logDir = Join-Path $rootDir 'tmp\logs'
+$uploadDir = Join-Path $rootDir 'tmp\uploads'
+$workDir = Join-Path $rootDir 'tmp\work'
 
-$ROOT   = "d:\New folder\BankShield"
-$PYTHON = "C:\Users\zaina\AppData\Local\Programs\Python\Python311\python.exe"
-$FRONTEND = "$ROOT\frontend"
-$REDIS_DIR = "$ROOT\redis"
-$REDIS_EXE = "$REDIS_DIR\redis-server.exe"
-
-Write-Host "=======================================" -ForegroundColor Cyan
-Write-Host "   BankShield - Starting All Services" -ForegroundColor Cyan
-Write-Host "=======================================" -ForegroundColor Cyan
-
-# --- Check Python ---
-if (-not (Test-Path $PYTHON)) {
-    Write-Host "[ERROR] Python not found at: $PYTHON" -ForegroundColor Red
-    exit 1
+function Test-LocalPort([int]$port) {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $pending = $client.BeginConnect('127.0.0.1', $port, $null, $null)
+        if (-not $pending.AsyncWaitHandle.WaitOne(1000)) { return $false }
+        $client.EndConnect($pending)
+        return $true
+    } catch { return $false }
+    finally { $client.Close() }
 }
 
-# --- Check npm ---
-$NPM = Get-Command npm -ErrorAction SilentlyContinue
-if (-not $NPM) {
-    Write-Host "[ERROR] npm not found. Install Node.js from https://nodejs.org/" -ForegroundColor Red
-    exit 1
+function Start-LoggedProcess($name, $exe, $arguments, $directory) {
+    $stdout = Join-Path $logDir "$name.out.log"
+    $stderr = Join-Path $logDir "$name.err.log"
+    $process = Start-Process -FilePath $exe -ArgumentList $arguments `
+        -WorkingDirectory $directory -WindowStyle Hidden `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+    Write-Host "Started $name (PID $($process.Id)); logs: $logDir"
 }
 
-# --- Start Redis (portable) if not already running ---
-$redisRunning = netstat -ano | Select-String ":6379"
-if ($redisRunning) {
-    Write-Host "[OK] Redis already running on port 6379" -ForegroundColor Green
-} elseif (Test-Path $REDIS_EXE) {
-    Write-Host "[1/4] Starting Redis (portable) on port 6379 ..." -ForegroundColor Green
-    Start-Process $REDIS_EXE -ArgumentList "--port 6379" -WindowStyle Minimized
+if (-not (Test-Path $pythonExe)) {
+    throw "Python environment missing at $pythonExe. Create it with: py -m venv .venv"
+}
+$nodeExe = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
+if (-not $nodeExe -or -not (Test-Path (Join-Path $frontendDir 'node_modules\vite\bin\vite.js'))) {
+    throw 'Node.js or frontend packages missing. Run npm install in frontend.'
+}
+foreach ($path in @($logDir, $uploadDir, $workDir)) {
+    New-Item -ItemType Directory -Path $path -Force | Out-Null
+}
+
+# The .env example uses Linux /tmp paths. Override them for Windows services.
+$env:APP_UPLOAD_DIR = $uploadDir
+$env:APP_WORK_DIR = $workDir
+
+if (-not (Test-LocalPort 27017)) {
+    $mongoExe = (Get-Command mongod.exe -ErrorAction SilentlyContinue).Source
+    if (-not $mongoExe) { throw 'MongoDB is unavailable on localhost:27017 and mongod.exe is not on PATH.' }
+    $mongoDir = Join-Path $rootDir 'tmp\mongodb'
+    New-Item -ItemType Directory -Path $mongoDir -Force | Out-Null
+    Start-LoggedProcess 'mongodb' $mongoExe @('--dbpath', "`"$mongoDir`"", '--bind_ip', '127.0.0.1', '--port', '27017') $rootDir
     Start-Sleep -Seconds 2
-} else {
-    Write-Host "[WARN] Redis not found at $REDIS_EXE - backend may fail on task queue" -ForegroundColor Yellow
-    Write-Host "       Run setup.ps1 first to extract Redis, or install it manually." -ForegroundColor Yellow
+}
+if (-not (Test-LocalPort 27017)) { throw "MongoDB did not start. Check $logDir\mongodb.err.log" }
+
+if (-not (Test-LocalPort 6379)) {
+    if (-not (Test-Path $redisExe)) { throw "Redis binary missing: $redisExe" }
+    Start-LoggedProcess 'redis' $redisExe @('--bind', '127.0.0.1', '--port', '6379') $rootDir
+    Start-Sleep -Seconds 2
+}
+if (-not (Test-LocalPort 6379)) { throw "Redis did not start. Check $logDir\redis.err.log" }
+
+if (-not (Test-LocalPort 8000)) {
+    Start-LoggedProcess 'backend' $pythonExe @('-m', 'uvicorn', 'backend.main:app', '--host', '127.0.0.1', '--port', '8000') $rootDir
+}
+if (-not (Test-LocalPort 5173)) {
+    Start-LoggedProcess 'frontend' $nodeExe @('node_modules/vite/bin/vite.js', '--host', '127.0.0.1') $frontendDir
 }
 
-# --- Check MongoDB service ---
-$mongoService = Get-Service -Name MongoDB -ErrorAction SilentlyContinue
-if ($mongoService -and $mongoService.Status -eq "Running") {
-    Write-Host "[OK] MongoDB service is already running" -ForegroundColor Green
-} elseif ($mongoService) {
-    Write-Host "[2/4] Starting MongoDB service ..." -ForegroundColor Green
-    Start-Service MongoDB -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 3
-} else {
-    Write-Host "[WARN] MongoDB service not found - backend will fail on DB calls" -ForegroundColor Yellow
-    Write-Host "       Install MongoDB from: https://www.mongodb.com/try/download/community" -ForegroundColor Yellow
+# The Celery worker has no listening port; inspect its command line so a
+# second invocation does not create another consumer of the same queue.
+$workerExists = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*backend.worker.celery_app*' }
+if (-not $workerExists) {
+    Start-LoggedProcess 'worker' $pythonExe @('-m', 'celery', '-A', 'backend.worker.celery_app', 'worker',
+        '--loglevel=info', '--queues=analysis', '--concurrency=1', '--pool=solo') $rootDir
 }
 
-# --- Start Celery Worker ---
-Write-Host "[3/5] Starting Celery Worker (APK analysis queue) ..." -ForegroundColor Green
-$workerCmd = "cd '$ROOT'; Write-Host 'BankShield Celery Worker' -ForegroundColor Yellow; & '$PYTHON' -m celery -A backend.worker.celery_app worker --loglevel=info --queues=analysis --concurrency=1 --pool=solo"
-Start-Process powershell -ArgumentList "-NoExit", "-Command", $workerCmd -WindowStyle Normal
-
-Start-Sleep -Seconds 2
-
-# --- Start Backend ---
-Write-Host "[4/5] Starting Backend on http://localhost:8000 ..." -ForegroundColor Green
-$backendCmd = "cd '$ROOT'; Write-Host 'BankShield Backend' -ForegroundColor Cyan; & '$PYTHON' -m uvicorn backend.main:app --reload --port 8000"
-Start-Process powershell -ArgumentList "-NoExit", "-Command", $backendCmd -WindowStyle Normal
-
-Start-Sleep -Seconds 3
-
-# --- Start Frontend ---
-Write-Host "[5/5] Starting Frontend on http://localhost:5173 ..." -ForegroundColor Green
-$frontendCmd = "cd '$FRONTEND'; Write-Host 'BankShield Frontend' -ForegroundColor Magenta; npm run dev"
-Start-Process powershell -ArgumentList "-NoExit", "-Command", $frontendCmd -WindowStyle Normal
-
-Write-Host ""
-Write-Host "---------------------------------------" -ForegroundColor DarkGray
-Write-Host "  Redis    : localhost:6379"            -ForegroundColor White
-Write-Host "  MongoDB  : localhost:27017"           -ForegroundColor White
-Write-Host "  Backend  : http://localhost:8000"     -ForegroundColor White
-Write-Host "  API Docs : http://localhost:8000/docs" -ForegroundColor White
-Write-Host "  Frontend : http://localhost:5173"     -ForegroundColor White
-Write-Host "---------------------------------------" -ForegroundColor DarkGray
-Write-Host ""
-Write-Host "All services started. Close windows or Ctrl+C to stop." -ForegroundColor Yellow
+Write-Host 'Frontend: http://localhost:5173/'
+Write-Host 'API docs: http://localhost:8000/docs'
+Write-Host 'Health:   http://localhost:8000/health'
+Write-Host "Logs:     $logDir"

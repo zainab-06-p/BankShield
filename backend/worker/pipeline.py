@@ -30,6 +30,7 @@ from pipeline.stage5_features.extractor import (
     FeatureExtractor,
     validate_feature_vector,
 )
+from pipeline.stage5_features.schema import SCHEMA_HASH, SCHEMA_VERSION, has_current_schema
 from pipeline.stage6_ml.explainer import explain as explain_ml
 from pipeline.stage6_ml.predictor import MODEL_DIR, predict as predict_ml
 from pipeline.stage7_genai.narrative import run_stage7_genai
@@ -64,7 +65,8 @@ def check_cache(sha256: str) -> dict | None:
     Stage 1 requirement: avoid redundant processing when the same APK
     (identified by its SHA-256) has already been analyzed.
     """
-    return get_sync_db()["analysis_results"].find_one({"sha256": sha256})
+    cached = get_sync_db()["analysis_results"].find_one({"sha256": sha256})
+    return cached if cached and has_current_schema(cached.get("features")) else None
 
 
 def _count_dex_files(apk_path: str) -> int:
@@ -184,7 +186,7 @@ def run_stage4_vt_stage(sha256: str) -> dict:
 # STAGE 5 — Feature Extraction & Normalization
 # ─────────────────────────────────────────────────────────────────────────────
 def run_stage5_features(static: dict, twin: dict, dynamic: dict | None = None) -> dict:
-    """Fold Stages 2–4 output into the normalized 52-feature vector.
+    """Fold Stages 2–4 output into the normalized versioned feature vector.
 
     The dynamic sandbox is not wired into this pipeline yet, so ``dynamic``
     is passed through as ``None`` and the 12 dynamic slots normalize to zero.
@@ -199,6 +201,8 @@ def run_stage5_features(static: dict, twin: dict, dynamic: dict | None = None) -
         "status": "COMPLETED",
         "total_features": int(vector.shape[0]),
         "feature_names": FEATURE_NAMES,
+        "schema_version": SCHEMA_VERSION,
+        "schema_hash": SCHEMA_HASH,
         "feature_vector": [round(float(v), 6) for v in vector.tolist()],
         "extracted_at": _now_iso(),
     }
@@ -208,21 +212,26 @@ def run_stage5_features(static: dict, twin: dict, dynamic: dict | None = None) -
 # STAGE 6 — ML Risk Scoring
 # ─────────────────────────────────────────────────────────────────────────────
 def run_stage6_ml(features: dict) -> dict:
-    """Score the 52-feature vector into a 4-class risk verdict.
+    """Score the versioned feature vector into a 4-class risk verdict.
 
     Uses the stacked ensemble (RF + XGB + logistic meta-learner). If the
     trained artifacts are missing or cannot be loaded, a transparent
     rule-based scorer is used instead — the score always includes a
     ``method`` field so downstream consumers can see which path produced it.
     """
+    if not has_current_schema(features):
+        raise ValueError("Feature schema mismatch; re-extract this APK")
     prediction = predict_ml(features["feature_vector"])
-    explanation = explain_ml(features["feature_vector"], MODEL_DIR)
+    explanation = explain_ml(features["feature_vector"], MODEL_DIR) if prediction["method"] == "stacked_ensemble" else None
     model_meta = {
         "risk_class": prediction["risk_class"],
         "confidence": prediction["confidence"],
         "probabilities": prediction["probabilities"],
         "method": prediction["method"],
         "model_version": prediction.get("model_version"),
+        "confidence_kind": prediction.get("confidence_kind"),
+        "review_required": prediction.get("review_required", False),
+        "fallback_reason": prediction.get("fallback_reason"),
         "scored_at": _now_iso(),
     }
     if explanation is not None:
@@ -297,7 +306,7 @@ async def run_full_pipeline(apk_path: str, job_id: str, file_name: str, hashes: 
         analysis["vt"] = vt
 
         # ── STAGE 5: Feature Extraction & Normalization ─────────────────
-        _update_progress(5, "FEATURE_EXTRACTION", 72, "Building 52-feature vector...")
+        _update_progress(5, "FEATURE_EXTRACTION", 72, "Building versioned feature vector...")
         # Only pass dynamic sandbox data when the dynamic stage is actually
         # deployed. When dynamic analysis is disabled the 12 dynamic feature
         # slots must be zero-filled — passing analysis.get("dynamic") could
@@ -315,66 +324,9 @@ async def run_full_pipeline(apk_path: str, job_id: str, file_name: str, hashes: 
             ml = await asyncio.to_thread(run_stage6_ml, features)
             analysis["ml"] = ml
 
-            # ── VT-clean dampener ────────────────────────────────────────
-            # If VirusTotal gives 0 detections from ≥50 engines AND the ML
-            # model returned HIGH or CRITICAL, the app is very likely a
-            # false positive (legitimate app whose feature profile resembles
-            # malware but is globally clean). Downgrade to MEDIUM and record
-            # the override transparently so analysts know why.
-            # This guards against the class of false positives caused by real
-            # banking apps (e.g. vendor-signed PSBs not yet in the registry)
-            # that have SMS permissions + banking keywords but zero VT hits.
-            vt_for_dampener = analysis.get("vt", {})
-            vt_is_clean = (
-                vt_for_dampener.get("status") == "COMPLETED"
-                and vt_for_dampener.get("malicious_count", 999) == 0
-                and vt_for_dampener.get("suspicious_count", 999) == 0
-                and vt_for_dampener.get("total_engines", 0) >= 50
-            )
-            twin_no_match = twin.get("status") in ("NO_MATCH", "DISABLED")
+            # VirusTotal is supporting reputation evidence. Zero detections
+            # cannot veto a model verdict on a previously unseen APK.
 
-            if vt_is_clean and ml.get("risk_class") in ("HIGH", "CRITICAL"):
-                # VT-clean + HIGH/CRITICAL: likely a legitimate app whose
-                # static features resemble malware (e.g. vendor-signed PSB app
-                # not yet in the registry). Downgrade to MEDIUM.
-                original_class = ml["risk_class"]
-                ml["risk_class"] = "MEDIUM"
-                ml["vt_clean_override"] = True
-                ml["vt_clean_override_reason"] = (
-                    f"Downgraded from {original_class}: "
-                    f"0/{vt_for_dampener['total_engines']} VT engines flagged — "
-                    "app is globally clean; likely a legitimate app whose static "
-                    "features resemble malware (e.g. vendor-signed PSB app not "
-                    "yet in the registry). Add to psb_registry.json and retrain "
-                    "to permanently resolve."
-                )
-                logger.warning(
-                    f"VT-clean dampener fired for job {job_id}: "
-                    f"{original_class} → MEDIUM "
-                    f"(0/{vt_for_dampener['total_engines']} VT detections)"
-                )
-                analysis["ml"] = ml
-
-            elif vt_is_clean and ml.get("risk_class") == "MEDIUM" and twin_no_match:
-                # VT-clean + MEDIUM + no twin match: the app is not
-                # impersonating any known bank, and every AV engine passes it
-                # clean. Downgrade to LOW — this covers the false-positive
-                # case of a legitimate non-bank app (e.g. a utility with SMS
-                # permission) that scores MEDIUM on static signals alone.
-                ml["risk_class"] = "LOW"
-                ml["vt_clean_override"] = True
-                ml["vt_clean_override_reason"] = (
-                    "Downgraded from MEDIUM: "
-                    f"0/{vt_for_dampener['total_engines']} VT engines flagged "
-                    "AND twin engine found no PSB match — app is globally "
-                    "clean and not impersonating a bank."
-                )
-                logger.warning(
-                    f"VT-clean dampener (MEDIUM→LOW) fired for job {job_id}: "
-                    f"0/{vt_for_dampener['total_engines']} VT detections, "
-                    "no twin match"
-                )
-                analysis["ml"] = ml
         else:
             ml = {"status": "DISABLED"}
             analysis["ml"] = ml

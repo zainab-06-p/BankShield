@@ -32,6 +32,13 @@ class TwinScorer:
     """
 
     def compute(self, results: dict, candidate: dict) -> dict:
+        # A failed/missing comparison must contribute no evidence, including
+        # lists that older comparators populated before checking the reference.
+        results = {
+            key: value if value.get("status") in ("COMPLETED", "MATCH", "MISMATCH")
+            else {"status": value.get("status", "UNAVAILABLE"), "level_score": 0}
+            for key, value in results.items()
+        }
         levels = list(results.keys())
 
         l1 = results.get("L1") or {}
@@ -41,7 +48,7 @@ class TwinScorer:
         # app is provably the real bank app.  Cap risk at 5 (informational
         # only) and skip the weighted sum — any L2/L3/L4 signals are noise
         # caused by missing reference data in the starter registry.
-        if l1.get("status") == "MATCH" and l1.get("match") is True:
+        if l1.get("status") == "MATCH" and l1.get("match") is True and not l1.get("known_malicious_cert"):
             return {
                 "report_id": self._report_id(candidate),
                 "matched_real_app": self._matched_label(candidate),
@@ -60,7 +67,7 @@ class TwinScorer:
             }
 
         weighted = sum(
-            (results[level].get("level_score", 0.0) or 0.0) * weight
+            (results.get(level, {}).get("level_score", 0.0) or 0.0) * weight
             for level, weight in (
                 ("L1", 0.35), ("L2", 0.22), ("L3", 0.28), ("L4", 0.10), ("L5", 0.05),
             )

@@ -48,6 +48,10 @@ class CertificateComparator:
             })
             return output
 
+        if not suspicious_fp:
+            output.update(status="UNAVAILABLE", match=None, level_score=0, score_contribution=0)
+            return output
+
         match = real_fp == suspicious_fp
         output["match"] = match
         output["status"] = "MATCH" if match else "MISMATCH"

@@ -14,6 +14,7 @@ import numpy as np
 
 from pipeline.stage5_features.extractor import FEATURE_NAMES, validate_feature_vector
 from pipeline.stage6_ml.predictor import CLASSES, load_ensemble
+from pipeline.stage6_ml.decision import apply_policy
 
 
 def explain(feature_vector, models_dir, top_k: int = 8) -> dict | None:
@@ -40,7 +41,7 @@ def explain(feature_vector, models_dir, top_k: int = 8) -> dict | None:
         stack_probs = meta.predict_proba(
             np.hstack([rf.predict_proba(X), xgb.predict_proba(X)])
         )[0]
-        pred_idx = int(np.argmax(stack_probs))
+        pred_idx = int(apply_policy(stack_probs.reshape(1, -1), metadata["decision_policy"])[0])
 
         explainer = shap.TreeExplainer(rf)
         raw = explainer.shap_values(X)
@@ -67,6 +68,7 @@ def explain(feature_vector, models_dir, top_k: int = 8) -> dict | None:
 
         return {
             "method": "shap_tree",
+            "scope": "RF base model attribution for the policy-selected class; not an explanation of the fused decision",
             "model_version": metadata.get("model_version", "unknown"),
             "predicted_class": CLASSES[pred_idx],
             "base_value": round(base, 6),

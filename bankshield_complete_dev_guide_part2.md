@@ -315,7 +315,7 @@ Transform the structured JSON analysis output into a plain-English threat narrat
 ```python
 import httpx
 import json
-from loguru import logger
+from loguru import loggera
 
 class OllamaClient:
     """Wrapper around locally-running Ollama REST API."""

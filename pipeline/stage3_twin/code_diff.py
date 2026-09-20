@@ -66,9 +66,16 @@ class CodeDiffer:
         }
 
         if not real_classes:
+            output.update(injected_classes=[], injected_classes_total=0,
+                          removed_classes=[], removed_classes_total=0)
             output["status"] = "NO_REFERENCE"
             output["level_score"] = 0
             output["score_contribution"] = 0
+            return output
+
+        if not suspicious_classes:
+            output.update(status="UNAVAILABLE", injected_classes=[], injected_classes_total=0,
+                          removed_classes=[], removed_classes_total=0, level_score=0, score_contribution=0)
             return output
 
         output["status"] = "COMPLETED"

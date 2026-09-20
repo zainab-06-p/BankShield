@@ -1,6 +1,7 @@
 import zipfile
 
 from backend.worker.pipeline import _count_dex_files, check_cache
+from pipeline.stage5_features.schema import FEATURE_NAMES, SCHEMA_HASH, SCHEMA_VERSION
 
 
 class FakeCollection:
@@ -28,12 +29,19 @@ def test_check_cache_returns_none_when_unknown(monkeypatch):
 
 
 def test_check_cache_returns_cached_result(monkeypatch):
-    cached = {"sha256": "abc123", "file_name": "x.apk", "intake": {"status": "PASSED"}}
+    cached = {"sha256": "abc123", "file_name": "x.apk", "intake": {"status": "PASSED"},
+              "features": {"feature_names": FEATURE_NAMES, "schema_hash": SCHEMA_HASH, "schema_version": SCHEMA_VERSION}}
     db = FakeDB({"analysis_results": [cached]})
     monkeypatch.setattr("backend.worker.pipeline.get_sync_db", lambda: db)
 
     assert check_cache("abc123") == cached
     assert check_cache("other") is None
+
+
+def test_old_schema_cache_requires_reanalysis(monkeypatch):
+    cached = {"sha256": "abc123", "features": {"schema_hash": "old"}}
+    monkeypatch.setattr("backend.worker.pipeline.get_sync_db", lambda: FakeDB({"analysis_results": [cached]}))
+    assert check_cache("abc123") is None
 
 
 def test_count_dex_files_counts_multidex(tmp_path):

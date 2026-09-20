@@ -69,6 +69,10 @@ async def _validate_and_queue(save_path: Path, job_id: str, file_name: str):
                    "Download from: https://www.mongodb.com/try/download/community",
         )
 
+    from pipeline.stage5_features.schema import has_current_schema
+    if cached and not has_current_schema(cached.get("features")):
+        cached = None  # Reanalyse old-schema results instead of bypassing the new model contract.
+
     if cached:
         # Return the previously computed results — no re-analysis.
         # Reuse the canonical (original) job id so /reports/{id} and

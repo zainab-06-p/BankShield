@@ -1,6 +1,6 @@
 import { RISK_COLORS } from '../utils/api.js'
 
-export default function RiskDial({ riskClass, confidence, size = 150 }) {
+export default function RiskDial({ riskClass, confidence, size = 150, scoreLabel = 'confidence' }) {
   const color = RISK_COLORS[riskClass] || '#64748b'
   const pct = Math.round((confidence ?? 0) * 100)
   const r = size / 2 - 12
@@ -29,7 +29,7 @@ export default function RiskDial({ riskClass, confidence, size = 150 }) {
           {riskClass || 'PENDING'}
         </div>
         <div style={{ fontFamily: 'var(--mono)', fontSize: size / 6, fontWeight: 700 }}>{pct}%</div>
-        <div className="dial-label">confidence</div>
+        <div className="dial-label">{scoreLabel}</div>
       </div>
     </div>
   )

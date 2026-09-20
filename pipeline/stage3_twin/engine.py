@@ -89,6 +89,13 @@ class AppTwinEngine:
             f"({candidate['package_name']}) via {candidate.get('_match_type', 'unknown')}"
         )
 
+        # Starter registry permission/host lists are illustrative, not measured
+        # APK baselines. Only diff those against a versioned reference snapshot.
+        candidate = dict(candidate)
+        if not candidate.get("sha256"):
+            candidate.update(permissions=None, hardcoded_endpoints=[],
+                             class_inventory={}, resource_phash_corpus={})
+
         results = {
             "L1": self.cert_comparator.compare(static_result, candidate, self.registry),
             "L2": self.manifest_differ.diff(static_result, candidate),
@@ -99,6 +106,10 @@ class AppTwinEngine:
 
         report = self.scorer.compute(results, candidate)
         report["status"] = "MATCHED"
+        report["reference_available"] = any(
+            level.get("status") in ("MATCH", "MISMATCH", "COMPLETED")
+            for level in results.values()
+        )
         report["match_type"] = candidate.get("_match_type", "unknown")
         return report
 

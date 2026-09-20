@@ -2,7 +2,7 @@
 
 Loads the trained stacked ensemble (RandomForest + XGBoost + LogisticRegression
 meta-learner) shipped by ``training/train_stage6_models.py`` and scores a
-52-feature vector produced by ``pipeline.stage5_features``.
+schema-versioned vector produced by ``pipeline.stage5_features``.
 
 Two execution paths:
 
@@ -24,10 +24,10 @@ from pathlib import Path
 
 import numpy as np
 
-from pipeline.stage5_features.extractor import FEATURE_NAMES, validate_feature_vector
+from pipeline.stage5_features.schema import CLASSES, FEATURE_NAMES, SCHEMA_HASH, SCHEMA_VERSION, validate_feature_vector
+from .decision import apply_policy, validate_probabilities
 
 MODEL_DIR = Path(__file__).resolve().parent / "models"
-CLASSES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 CLASS_INDEX = {c: i for i, c in enumerate(CLASSES)}
 
 
@@ -60,6 +60,16 @@ def load_ensemble(models_dir: Path | str = MODEL_DIR):
             "the model was trained against a different extractor"
         )
 
+    if metadata.get("schema_hash") != SCHEMA_HASH or metadata.get("schema_version") != SCHEMA_VERSION:
+        raise ModelUnavailableError("Model schema semantics do not match the extractor; retraining required")
+    if metadata.get("classes") != CLASSES or metadata.get("n_features") != len(FEATURE_NAMES):
+        raise ModelUnavailableError("Model class order or feature count mismatch")
+    if metadata.get("dataset_kind") != "analyst_golden_set" or metadata.get("deployment_eligible") is not True:
+        raise ModelUnavailableError("Synthetic or unreviewed candidate models are not deployment eligible")
+    if not metadata.get("decision_policy") or metadata.get("calibration", {}).get("method") != "sigmoid":
+        raise ModelUnavailableError("Missing validated decision policy or calibration contract")
+    apply_policy(np.full((1, 4), .25), metadata["decision_policy"])
+
     version = metadata.get("model_version", "v1.6").lstrip("v")
     stem = f"v{version}"
     rf_path = models_dir / f"rf_{stem}.joblib"
@@ -75,11 +85,14 @@ def load_ensemble(models_dir: Path | str = MODEL_DIR):
     rf = joblib.load(rf_path)
     xgb = joblib.load(xgb_path)
     meta = joblib.load(meta_path)
+    for model, width in ((rf, len(FEATURE_NAMES)), (xgb, len(FEATURE_NAMES)), (meta, 8)):
+        if getattr(model, "n_features_in_", None) != width or list(getattr(model, "classes_", [])) != list(range(4)):
+            raise ModelUnavailableError("Artifact feature width or class ordering mismatch")
     return rf, xgb, meta, metadata
 
 
 def _to_matrix(feature_vector) -> np.ndarray:
-    """Validate a Stage 5 vector and reshape to (1, 52) float32."""
+    """Validate a Stage 5 vector and reshape to (1, N_FEATURES) float32."""
     arr = np.asarray(feature_vector, dtype=np.float32)
     if arr.shape != (len(FEATURE_NAMES),):
         raise ValueError(
@@ -96,13 +109,13 @@ def predict_ensemble(feature_vector, models_dir: Path | str = MODEL_DIR) -> dict
     Returns a dict with ``risk_class``, ``confidence``, ``probabilities``
     (per risk class), ``model_version`` and ``method``.
     """
-    rf, xgb, meta, metadata = load_ensemble(models_dir)
     X = _to_matrix(feature_vector)
+    rf, xgb, meta, metadata = load_ensemble(models_dir)
 
     base = np.hstack([rf.predict_proba(X), xgb.predict_proba(X)])
-    probs = meta.predict_proba(base)[0]
-
-    idx = int(np.argmax(probs))
+    probabilities = validate_probabilities(meta.predict_proba(base))
+    probs = probabilities[0]
+    idx = int(apply_policy(probabilities, metadata["decision_policy"])[0])
     return {
         "risk_class": CLASSES[idx],
         "confidence": round(float(probs[idx]), 6),
@@ -111,6 +124,8 @@ def predict_ensemble(feature_vector, models_dir: Path | str = MODEL_DIR) -> dict
         },
         "model_version": metadata.get("model_version", "unknown"),
         "method": "stacked_ensemble",
+        "confidence_kind": "sigmoid_calibrated_probability",
+        "decision_policy": metadata["decision_policy"],
     }
 
 
@@ -175,16 +190,7 @@ _RULE_THRESHOLDS = [("LOW", 0.0), ("MEDIUM", 15.0), ("HIGH", 25.0), ("CRITICAL",
 
 
 def rule_based_predict(feature_vector) -> dict:
-    """Transparent weighted-sum scorer used when the ensemble is unavailable.
-
-    Genuine-app fast-path
-    ---------------------
-    When ``twin_matched=1`` but ``cert_not_psb=0``, the app is the real bank
-    app (its cert fingerprint matches the official PSB cert, or the registry
-    has no reference and cannot conclude mismatch). There is no threat — return
-    LOW immediately. This short-circuit is safe because ``cert_not_psb`` is
-    set to 0 by the feature extractor in all non-clone scenarios.
-    """
+    """Uncalibrated heuristic fallback; missing references cannot establish safety."""
     arr = np.asarray(feature_vector, dtype=np.float64).reshape(-1)
     if arr.shape != (len(FEATURE_NAMES),):
         raise ValueError(
@@ -195,24 +201,6 @@ def rule_based_predict(feature_vector) -> dict:
 
     features = {name: float(arr[i]) for i, name in enumerate(FEATURE_NAMES)}
 
-    # ── Genuine-app fast-path ──────────────────────────────────────────────
-    # twin_matched=1 means the app has the same (or very similar) package name
-    # as a known PSB app. cert_not_psb=0 means the cert is either the official
-    # PSB cert (verified) or the registry has no reference fingerprint and we
-    # cannot conclude it's wrong. Either way, there is no tampering evidence
-    # from the certificate — treat as LOW.
-    if features["twin_matched"] >= 1.0 and features["cert_not_psb"] < 0.5:
-        return {
-            "risk_class": "LOW",
-            "confidence": 0.92,
-            "probabilities": {
-                "LOW": 0.92, "MEDIUM": 0.05, "HIGH": 0.02, "CRITICAL": 0.01
-            },
-            "score": 0.0,
-            "method": "rule_based",
-            "fast_path": "genuine_app_no_cert_mismatch",
-        }
-
     score = 0.0
     for name, weight in _RULE_WEIGHTS.items():
         score += weight * features[name]
@@ -222,6 +210,24 @@ def rule_based_predict(feature_vector) -> dict:
     # engine also confirmed a match (interaction term). This prevents generic
     # non-bank apps (cert_not_psb=1 always) from being over-penalized.
     score += 3.0 * features["cert_not_psb"] * features["twin_matched"]
+
+    dynamic_threat = features["dyn_data_exfiltrated"] and (
+        features["dyn_c2_count"] > 0 or features["dyn_imsi_theft"] > 0
+    )
+    clone_threat = features["cert_not_psb"] and (
+        features["twin_perm_delta"] > 0 or features["twin_injected_classes"] > 0
+    )
+    static_interaction = (
+        features["perm_read_sms"] and features["manifest_sms_filter"]
+        and features["perm_accessibility"] and features["perm_system_alert"]
+        and features["str_suspicious_urls"] and features["str_base64_payload"]
+    )
+    if dynamic_threat:
+        score = max(score, 40.0)
+    elif clone_threat:
+        score = max(score, 25.0)
+    elif not static_interaction:
+        score = min(score, 24.0)
 
     risk_class = "LOW"
     for cls, threshold in _RULE_THRESHOLDS:
@@ -243,6 +249,8 @@ def rule_based_predict(feature_vector) -> dict:
         },
         "score": round(score, 2),
         "method": "rule_based",
+        "confidence_kind": "uncalibrated_heuristic",
+        "review_required": True,
     }
 
 
@@ -255,7 +263,7 @@ def predict(feature_vector, models_dir: Path | str = MODEL_DIR) -> dict:
     """
     try:
         return predict_ensemble(feature_vector, models_dir)
-    except (ModelUnavailableError, ValueError, Exception) as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         rule = rule_based_predict(feature_vector)
         rule["fallback_reason"] = str(exc)
         return rule

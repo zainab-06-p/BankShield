@@ -16,10 +16,10 @@ N_TWIN = 7
 N_DYNAMIC = 12
 
 
-def test_total_feature_count_is_52():
-    assert N_FEATURES == 52
-    assert len(FEATURE_NAMES) == 52
-    assert len(set(FEATURE_NAMES)) == 52
+def test_total_feature_count_includes_availability():
+    assert N_FEATURES == 59
+    assert len(FEATURE_NAMES) == 59
+    assert len(set(FEATURE_NAMES)) == 59
 
 
 def _minimal_static():
@@ -66,9 +66,9 @@ def _benign_twin():
 
 
 # ── Vector shape / validation ───────────────────────────────────────────────
-def test_extract_returns_52_dim_finite_vector():
+def test_extract_returns_versioned_finite_vector():
     vec = FeatureExtractor().extract(_minimal_static(), _benign_twin())
-    assert vec.shape == (52,)
+    assert vec.shape == (N_FEATURES,)
     assert vec.dtype == np.float32
     assert not np.any(np.isnan(vec))
     assert not np.any(np.isinf(vec))
@@ -82,18 +82,18 @@ def test_validate_feature_vector_passes():
 
 def test_validate_rejects_wrong_shape():
     with pytest.raises(AssertionError):
-        validate_feature_vector(np.zeros(51, dtype=np.float32))
+        validate_feature_vector(np.zeros(N_FEATURES - 1, dtype=np.float32))
 
 
 def test_validate_rejects_nan():
-    vec = np.zeros(52, dtype=np.float32)
+    vec = np.zeros(N_FEATURES, dtype=np.float32)
     vec[0] = np.nan
     with pytest.raises(AssertionError):
         validate_feature_vector(vec)
 
 
 def test_validate_rejects_out_of_range():
-    vec = np.zeros(52, dtype=np.float32)
+    vec = np.zeros(N_FEATURES, dtype=np.float32)
     vec[-1] = -0.5
     with pytest.raises(AssertionError):
         validate_feature_vector(vec)
@@ -102,7 +102,7 @@ def test_validate_rejects_out_of_range():
 # ── Empty / missing-stage robustness ─────────────────────────────────────────
 def test_missing_stages_produce_valid_zero_vector():
     vec = FeatureExtractor().extract(None, None, None)
-    assert vec.shape == (52,)
+    assert vec.shape == (N_FEATURES,)
     validate_feature_vector(vec)
     # Nothing known/risky present: only conservative defaults survive.
     assert np.all(vec >= 0)
@@ -153,8 +153,8 @@ def test_certificate_features_normalized():
     assert vec[FEATURE_NAMES.index("cert_is_debug")] == 1.0
     assert vec[FEATURE_NAMES.index("cert_validity_days")] == 1.0
     assert vec[FEATURE_NAMES.index("cert_days_since_issued")] == 1.0
-    # No twin match -> cert untracked -> treated as not-a-PSB-cert.
-    assert vec[FEATURE_NAMES.index("cert_not_psb")] == 1.0
+    # Registry non-membership is not an observed certificate mismatch.
+    assert vec[FEATURE_NAMES.index("cert_not_psb")] == 0.0
 
 
 def test_cert_marked_psb_when_twin_cert_unchanged():
@@ -162,7 +162,7 @@ def test_cert_marked_psb_when_twin_cert_unchanged():
     twin = {
         "status": "MATCHED",
         "twin_similarity_score": 95.0,
-        "levels": {"L1": {"match": True, "score_contribution": 0.0}},
+        "levels": {"L1": {"status": "MATCH", "match": True, "score_contribution": 0.0}},
     }
     vec = FeatureExtractor().extract(static, twin)
     assert vec[FEATURE_NAMES.index("cert_not_psb")] == 0.0
@@ -173,7 +173,7 @@ def test_cert_not_psb_when_twin_cert_mismatched():
     twin = {
         "status": "MATCHED",
         "twin_similarity_score": 95.0,
-        "levels": {"L1": {"match": False, "score_contribution": 35.0}},
+        "levels": {"L1": {"status": "MISMATCH", "match": False, "score_contribution": 35.0}},
     }
     vec = FeatureExtractor().extract(static, twin)
     assert vec[FEATURE_NAMES.index("cert_not_psb")] == 1.0
@@ -259,8 +259,9 @@ def _matched_twin():
         "injected_classes": ["com.evil.SmsInterceptor", "com.evil.Overlay"],
         "c2_servers": ["185.22.33.44"],
         "levels": {
-            "L1": {"level_score": 100, "score_contribution": 35.0},
+            "L1": {"status": "MISMATCH", "match": False, "level_score": 100, "score_contribution": 35.0},
             "L2": {
+                "status": "COMPLETED",
                 "level_score": 100,
                 "score_contribution": 22.0,
                 "critical_permissions_injected": [
@@ -268,7 +269,9 @@ def _matched_twin():
                     "android.permission.RECEIVE_SMS",
                 ],
             },
-            "L4": {"classification": "CONFIRMED_VISUAL_CLONE"},
+            "L3": {"status": "COMPLETED", "injected_classes_total": 2},
+            "L4": {"status": "COMPLETED", "ui_similarity_score": 94.2, "classification": "CONFIRMED_VISUAL_CLONE"},
+            "L5": {"status": "COMPLETED", "injected_endpoints": [{"suspicious": True}]},
         },
     }
 
@@ -360,9 +363,11 @@ def test_malicious_clone_profile():
                              "com.evil.Exfil"],
         "c2_servers": ["185.22.33.44", "evil.xyz"],
         "levels": {
-            "L1": {"match": False, "score_contribution": 35.0},
-            "L2": {"critical_permissions_injected": ["android.permission.READ_SMS"]},
-            "L4": {"classification": "CONFIRMED_VISUAL_CLONE"},
+            "L1": {"status": "MISMATCH", "match": False, "score_contribution": 35.0},
+            "L2": {"status": "COMPLETED", "critical_permissions_injected": ["android.permission.READ_SMS"]},
+            "L3": {"status": "COMPLETED", "injected_classes_total": 3},
+            "L4": {"status": "COMPLETED", "ui_similarity_score": 94.2, "classification": "CONFIRMED_VISUAL_CLONE"},
+            "L5": {"status": "COMPLETED", "injected_endpoints": [{"suspicious": True}, {"suspicious": True}]},
         },
     }
 

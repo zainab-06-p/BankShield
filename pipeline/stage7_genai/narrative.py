@@ -105,6 +105,7 @@ def build_evidence(analysis: dict) -> dict:
         "sha256": intake.get("sha256", ""),
         "risk_class": ml.get("risk_class", "UNKNOWN"),
         "confidence": ml.get("confidence", 0.0),
+        "score_label": "uncalibrated heuristic score" if ml.get("method") == "rule_based" else "model confidence",
         "probabilities": ml.get("probabilities") or {},
         "top_factors": top_factors,
         "twin": {
@@ -295,10 +296,10 @@ def build_template_narrative(evidence: dict, techniques: list[dict]) -> str:
 
     return f"""EXECUTIVE SUMMARY
 The application '{pkg}' was classified as {risk} risk by the BankShield risk engine
-(model confidence {confidence:.1%}). {_risk_description(risk)}
+({evidence.get("score_label", "model confidence")} {confidence:.1%}). {_risk_description(risk)}
 
 THREAT CLASSIFICATION
-Risk level: {risk} (model confidence {confidence:.1%}).
+Risk level: {risk} ({evidence.get("score_label", "model confidence")} {confidence:.1%}).
 {_risk_description(risk)}
 
 KEY TECHNICAL FINDINGS

@@ -55,6 +55,12 @@ class ManifestDiffer:
 
     def diff(self, static_result: dict, candidate: dict) -> dict:
         manifest = static_result.get("manifest") or {}
+        if "permissions" not in candidate or candidate["permissions"] is None:
+            return {"level": "L2_MANIFEST", "status": "NO_REFERENCE",
+                    "level_score": 0, "score_contribution": 0}
+        if "permissions" not in manifest:
+            return {"level": "L2_MANIFEST", "status": "UNAVAILABLE",
+                    "level_score": 0, "score_contribution": 0}
         suspicious_pkg = manifest.get("package_name") or ""
         real_pkg = candidate.get("package_name") or ""
 
@@ -94,6 +100,7 @@ class ManifestDiffer:
 
         output = {
             "level": "L2_MANIFEST",
+            "status": "COMPLETED",
             "package_name_match": suspicious_pkg == real_pkg,
             "package_name": suspicious_pkg,
             "typosquat_detected": typosquat,
@@ -119,5 +126,5 @@ class ManifestDiffer:
             score += 20.0
         score += min(30.0, len(output["critical_permissions_injected"]) * 15.0)
         score += min(15.0, len(output["high_permissions_injected"]) * 5.0)
-        score += min(15.0, output["new_exported_components_count"] * 3.0)
+        # The registry has no component inventory; exported does not mean new.
         return min(100.0, score)

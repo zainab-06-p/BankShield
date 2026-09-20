@@ -56,6 +56,10 @@ RISK_CHIP_TEXT = {
 class ThreatReportPDF:
     """Builds a single-threat PDF report for one analysis bundle."""
 
+    @staticmethod
+    def _score_label(ml):
+        return "Uncalibrated heuristic score" if ml.get("method") == "rule_based" else "Model confidence"
+
     def generate(self, analysis: dict, output_path: str) -> str:
         """Render the report and return the output path."""
         output_path = Path(output_path)
@@ -183,7 +187,7 @@ class ThreatReportPDF:
             [[
                 Paragraph("RISK CLASSIFICATION", styles["_hero_label"]),
                 Paragraph(
-                    f"{risk_class}<br/><font size=9 color=#64748B>model confidence "
+                    f"{risk_class}<br/><font size=9 color=#64748B>{self._score_label(ml)} "
                     f"{float(score) * 100:.1f}%</font>",
                     ParagraphStyle("HeroScore", fontName="Helvetica-Bold", fontSize=26,
                                    textColor=risk_color, leading=30, alignment=TA_CENTER),
@@ -250,7 +254,7 @@ class ThreatReportPDF:
         rows = [
             ("App-Twin tamper score", f"{twin.get('tamper_risk_score', 0) or 0:.0f} / 100"),
             ("Twin similarity (UI)", f"{twin.get('twin_similarity_score', 0) or 0:.1f}%"),
-            ("ML risk confidence", f"{float(ml.get('confidence', 0) or 0) * 100:.1f}%"),
+            (self._score_label(ml), f"{float(ml.get('confidence', 0) or 0) * 100:.1f}%"),
             ("ML scoring method", ml.get("method", "—")),
             ("C2 confirmed", "Yes" if twin.get("c2_confirmed") else "No"),
             ("VirusTotal detection",
@@ -261,7 +265,7 @@ class ThreatReportPDF:
 
         probs = ml.get("probabilities") or {}
         if probs:
-            bands = [["Risk class", "Probability"]]
+            bands = [["Risk class", "Heuristic estimate" if ml.get("method") == "rule_based" else "Probability"]]
             for cls in ("LOW", "MEDIUM", "HIGH", "CRITICAL"):
                 if cls in probs:
                     bands.append([cls, f"{float(probs[cls]) * 100:.1f}%"])
@@ -473,7 +477,7 @@ class ThreatReportPDF:
             ("Risk class", ml.get("risk_class", "—")),
             ("Method", ml.get("method", "—")),
             ("Model version", ml.get("model_version", "—")),
-            ("Confidence", f"{float(ml.get('confidence', 0) or 0) * 100:.1f}%"),
+            (self._score_label(ml), f"{float(ml.get('confidence', 0) or 0) * 100:.1f}%"),
         ]
         elements.append(self._key_value_rows(rows))
         elements.append(Spacer(1, 0.3 * cm))

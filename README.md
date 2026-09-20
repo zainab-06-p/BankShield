@@ -55,7 +55,7 @@ Every APK entering the pipeline is:
      burn API quota; 429/5xx responses retry with exponential backoff
    - Missing API key or an API error never fails the job — recorded as
      `DISABLED` / `NO_API_KEY` / `ERROR` instead.
-7. **Reduced to a normalized 52-feature vector** (Stage 5) — the outputs of
+7. **Reduced to a normalized 59-feature vector** (Stage 5) — the outputs of
    Stages 2, 3 and 4 are folded into a single numerical vector the ML scoring
    engine (Stage 6) will consume:
    - **12 permission** features (READ_SMS, RECEIVE_SMS, SEND_SMS,
@@ -74,7 +74,7 @@ Every APK entering the pipeline is:
      stage is deployed)
    - Every value is normalized to `[0, 1]`, validated for shape/finiteness/range
      and persisted as `features` on the job and the cached analysis result.
-8. **Scored by the ML risk engine** (Stage 6) — the 52-feature vector is passed
+8. **Scored by the ML risk engine** (Stage 6) — the 59-feature vector is passed
    to a two-layer stacked ensemble (RandomForest + XGBoost base models fused by
    a logistic-regression meta-learner) that returns a four-class risk verdict
    plus calibrated probabilities and a SHAP feature-attribution breakdown:
@@ -336,7 +336,7 @@ bankshield/
 │       ├── vt_client.py          # Sync httpx client, retry/backoff, caching
 │       └── __init__.py
 │   └── stage5_features/          # Feature Extraction & Normalization
-│       ├── extractor.py          # 52-feature vector builder + validator
+│       ├── extractor.py          # 59-feature vector builder + validator
 │       └── __init__.py
 │   └── stage6_ml/                # ML Risk Scoring engine
 │       ├── predictor.py          # Stacked ensemble + rule-based fallback
@@ -467,26 +467,21 @@ sections, and the Ollama-vs-template fallback paths).
   the ML probability arrives in Stage 6 (after Stage 5 builds its feature
   vector).
 - **Stage 5 feature extraction** — `pipeline/stage5_features/extractor.py`
-  folds Stages 2–4 into the 52-feature vector (see "What Stages 1–7 Do");
+  folds Stages 2–4 into the 59-feature vector (see "What Stages 1–7 Do");
   `FEATURE_NAMES` keeps the vector self-describing for the SHAP explainer. The
   dynamic feature slots are zero-filled until the sandbox stage lands, and
   every output passes `validate_feature_vector` (shape, finiteness, `[0,1]`
   range) before it is persisted under `features` on `jobs` /
   `analysis_results`.
-- **Stage 6 ML scoring** — `pipeline/stage6_ml/predictor.py` loads the stacked
-  ensemble shipped under `pipeline/stage6_ml/models/` (RF + XGB + logistic
-  meta-learner) and maps the 52-feature vector to `LOW`/`MEDIUM`/`HIGH`/
-  `CRITICAL` with per-class probabilities; `explainer.py` adds a SHAP
-  TreeExplainer breakdown. The ensemble is trained by
-  `training/train_stage6_models.py` on a synthetic-but-semantically-faithful
-  benchmark (`training/stage6_dataset.py`, 8 scenario families × 4 risk
-  classes, reproducible via a fixed seed). Measured held-out accuracy is
-  **≈95.4% overall with every scenario family ≥90%**; the trainer's quality
-  gates refuse to promote an ensemble that fails them. **This is a benchmark,
-  not real-world ground truth** — replace it with an analyst-labelled Golden
-  Set of real APKs and re-train to measure true accuracy. When the artifacts
-  are absent, the scorer falls back to a documented weighted-sum heuristic
-  (`method: "rule_based"`). Toggle with `ENABLE_ML_SCORING` in `.env`.
+- **Stage 6 ML scoring** uses schema v2 (59 columns, including availability
+  masks). Legacy synthetic models are rejected; an explicitly uncalibrated
+  rule fallback is used until a reviewed analyst-labelled model is installed.
+  Synthetic fixture results are integration checks, never real-world accuracy.
+  Training uses connected-family partitions, grouped OOF stacking, a separate
+  sigmoid-calibration partition and validation-only decision thresholds. It
+  writes candidate artifacts without promoting them. See
+  [the ML audit and implementation guide](docs/ml_accuracy_audit.md) for the
+  Golden Set contract, commands, evaluation policy and remaining work.
 - **Stage 7 GenAI narrative** — `pipeline/stage7_genai/narrative.py` always
   produces a plain-English threat report from the Stages 1–6 evidence bundle.
   With `ENABLE_GENAI=true` (and Ollama running at `OLLAMA_BASE_URL` with the

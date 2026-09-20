@@ -15,7 +15,7 @@ REGISTRY = {
             "package_name": "com.bankofindia.BOIMobile",
             "version_name": "3.2.1",
             "version_code": "321",
-            "sha256": "",
+            "sha256": "a" * 64,
             "apk_path": "",
             "cert_sha256_fingerprint": "3A:F1:22:44:AA:BB:CC:DD:EE:FF:11:22:33:44:55:66:77:88:99:00:AA:BB:CC:DD:EE:FF:11:22:33:44:55:66",
             "cert_issuer": "O=Bank of India",
@@ -87,8 +87,18 @@ def test_matched_runs_all_five_levels(tmp_path):
     assert result["status"] == "MATCHED"
     assert set(result["levels"].keys()) == {"L1", "L2", "L3", "L4", "L5"}
     assert result["tamper_risk_score"] > 0
-    # Cert mismatch + debug cert + READ_SMS injection must be suspicious.
-    assert result["risk_classification"] in ("CRITICAL", "HIGH", "MEDIUM")
+    assert result["levels"]["L1"]["status"] == "MISMATCH"
+    assert result["levels"]["L2"]["status"] == "COMPLETED"
+    # An IP literal alone is not confirmed C2 and cannot earn the C2 bonus.
+    assert result["c2_confirmed"] is False
+
+
+def test_starter_registry_lists_are_not_measured_references(tmp_path):
+    engine = AppTwinEngine(_write_registry(tmp_path))
+    engine.registry["apps"][0]["sha256"] = ""
+    result = engine.analyze("unused.apk", _static_result(), str(tmp_path))
+    assert result["levels"]["L2"]["status"] == "NO_REFERENCE"
+    assert result["levels"]["L5"]["status"] == "NO_REFERENCE"
 
 
 def test_cert_mismatch_escalates(tmp_path):

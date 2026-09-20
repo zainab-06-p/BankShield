@@ -296,10 +296,14 @@ export default function AnalysisResult() {
                   <span className="accent-bar" /> Verdict
                 </div>
                 <div className="risk-dial-wrap">
-                  <RiskDial riskClass={report?.ml?.risk_class} confidence={report?.ml?.confidence} />
+                  <RiskDial riskClass={report?.ml?.risk_class} confidence={report?.ml?.confidence}
+                    scoreLabel={report?.ml?.method === 'rule_based' ? 'heuristic score' : 'confidence'} />
                   <div style={{ flex: 1 }}>
                     <div className="mb" style={{ marginBottom: 8 }}>
                       <RiskBars probabilities={report?.ml?.probabilities} />
+                      {report?.ml?.method === 'rule_based' && (
+                        <p className="text-sm faint">Uncalibrated rule estimate. Analyst review required.</p>
+                      )}
                     </div>
                     <div className="text-sm faint">
                       Method: {report?.ml?.method} · model {report?.ml?.model_version} · scored {fmtDate(report?.ml?.scored_at)}
@@ -595,7 +599,7 @@ export default function AnalysisResult() {
             <div className="grid grid-2">
               <div className="card">
                 <div className="card-title">
-                  <span className="accent-bar" /> Class Probabilities
+                  <span className="accent-bar" /> {report?.ml?.method === 'rule_based' ? 'Heuristic Estimates' : 'Class Probabilities'}
                 </div>
                 <RiskBars probabilities={report?.ml?.probabilities} />
                 <dl className="kv mt">
@@ -616,6 +620,7 @@ export default function AnalysisResult() {
                     <div className="text-sm faint mt">
                       Predicted class: <b>{report?.ml?.explanation?.predicted_class}</b> · base {report?.ml?.explanation?.base_value}
                     </div>
+                    <div className="text-sm faint">{report?.ml?.explanation?.scope}</div>
                   </>
                 ) : (
                   <div className="empty">No explanation available.</div>

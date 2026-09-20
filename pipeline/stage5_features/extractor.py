@@ -2,20 +2,21 @@
 
 Combines the outputs of Stages 2 (static analysis), 3 (app twin detection)
 and 4 (supporting intelligence: dynamic behavior / VirusTotal) into a single
-**52-dimensional numerical feature vector** that the ML scoring engine
+**versioned numerical feature vector** that the ML scoring engine
 (Stage 6) consumes. Every feature is normalized to the closed interval
 ``[0, 1]`` so no single feature dominates because of scale differences, and
 the output is safe to feed directly into a classifier.
 
 Design notes:
-  * The vector shape is fixed at ``(52,)`` — 12 permission + 5 certificate
-    + 8 manifest + 8 string/code + 7 app-twin + 12 dynamic features.
+  * The vector shape is fixed at ``(N_FEATURES,)`` — 12 permission + 5 certificate
+    + 8 manifest + 8 string/code + 7 app-twin + 12 dynamic features
+    + 7 availability masks.
     ``FEATURE_NAMES`` documents the slot occupied by each feature so results
     stay self-describing and future SHAP explanations can label them.
   * When a stage produced no data (e.g. dynamic sandbox not deployed, or a
     stage returned a non-``COMPLETED`` status), the affected features are
-    filled with safe neutral values (zeros, or the guide's conservative
-    defaults) rather than failing the whole job.
+    filled with zeros and explicit Twin/dynamic availability masks. Missing
+    static fields still require analyst review; they are not proof of safety.
   * All raw values are clamped to ``[0, 1]`` as a final guard; the
     ``validate_feature_vector`` helper asserts shape, finiteness and range so
     callers can fail fast on corrupted inputs.
@@ -23,36 +24,7 @@ Design notes:
 
 import numpy as np
 
-FEATURE_NAMES: list[str] = [
-    # ── PERMISSION FEATURES (12) ────────────────────────────────────────
-    "perm_read_sms", "perm_receive_sms", "perm_send_sms",
-    "perm_accessibility", "perm_device_admin", "perm_system_alert",
-    "perm_record_audio", "perm_read_contacts", "perm_read_call_log",
-    "perm_camera", "perm_get_accounts", "perm_boot_completed",
-    # ── CERTIFICATE FEATURES (5) ────────────────────────────────────────
-    "cert_self_signed", "cert_validity_days", "cert_is_debug",
-    "cert_not_psb", "cert_days_since_issued",
-    # ── MANIFEST FEATURES (8) ───────────────────────────────────────────
-    "manifest_exported_count", "manifest_exported_receivers",
-    "manifest_exported_services", "manifest_sms_filter",
-    "manifest_boot_filter", "manifest_allow_backup",
-    "manifest_min_sdk", "manifest_target_sdk",
-    # ── STRING / CODE FEATURES (8) ──────────────────────────────────────
-    "str_ip_count", "str_url_count", "str_otp_regex",
-    "str_banking_keywords", "str_suspicious_cmds",
-    "str_base64_payload", "str_suspicious_urls", "str_has_ips",
-    # ── APP TWIN FEATURES (7) ───────────────────────────────────────────
-    "twin_matched", "twin_ui_similarity", "twin_cert_score",
-    "twin_perm_delta", "twin_injected_classes", "twin_c2_servers",
-    "twin_visual_clone",
-    # ── DYNAMIC FEATURES (12) — zeros when dynamic analysis is disabled ─
-    "dyn_network_calls", "dyn_c2_count", "dyn_data_exfiltrated",
-    "dyn_overlay", "dyn_otp_apis", "dyn_imsi_theft",
-    "dyn_clipboard", "dyn_shell_exec", "dyn_dex_load",
-    "dyn_audio_recording", "dyn_foreign_ips", "dyn_data_sent_kb",
-]
-
-N_FEATURES = len(FEATURE_NAMES)
+from .schema import FEATURE_NAMES, N_FEATURES, NORMALIZERS, validate_feature_vector
 
 # Permission suffixes (Stage 2) that map to the first 12 feature slots.
 _PERMISSION_SUFFIXES = [
@@ -64,16 +36,18 @@ _PERMISSION_SUFFIXES = [
 
 # Normalization ceilings for continuous dynamic features (guide §7.2).
 _DYNAMIC_NORMALIZERS = {
-    "network_calls_count": 50,
-    "c2_connections_count": 10,
-    "foreign_ip_connections": 10,
-    "data_sent_total_kb": 1000,
-    "otp_theft_api_calls": 5,
+    "network_calls_count": NORMALIZERS["dyn_network_calls"],
+    "c2_connections_count": NORMALIZERS["dyn_c2_count"],
+    "foreign_ip_connections": NORMALIZERS["dyn_foreign_ips"],
+    "data_sent_total_kb": NORMALIZERS["dyn_data_sent_kb"],
+    "otp_theft_api_calls": NORMALIZERS["dyn_otp_apis"],
 }
 
 
 def _clamp(value: float) -> float:
     """Clamp any raw value to the closed interval [0, 1]."""
+    if not np.isfinite(float(value)):
+        raise ValueError("Non-finite raw feature")
     return min(1.0, max(0.0, float(value)))
 
 
@@ -93,7 +67,7 @@ def _has_perm(perms: dict, suffix: str) -> int:
         (perms.get("CRITICAL") or []) + (perms.get("HIGH") or [])
         + (perms.get("MEDIUM") or []) + (perms.get("LOW") or [])
     )
-    return int(any(suffix in p for p in all_perms))
+    return int(any(p.rsplit(".", 1)[-1] == suffix for p in all_perms))
 
 
 def _has_intent(intent_filters: list, fragment: str) -> int:
@@ -101,49 +75,15 @@ def _has_intent(intent_filters: list, fragment: str) -> int:
 
 
 def _cert_not_psb(cert: dict, twin: dict) -> int:
-    """1 when the signing cert is not a known PSB cert AND the app appears to
-    be impersonating a PSB app (i.e. the twin engine matched it).
-
-    Critical design: a random non-bank APK (F-Droid, a generic utility, etc.)
-    legitimately has a non-PSB cert — that is NOT a risk signal. This feature
-    should only fire when the app is *actually pretending to be a bank app*:
-
-    * ``is_psb_cert=True``          → app IS signed with the real bank key → 0
-    * ``genuine_app_confirmed=True`` → twin scorer confirmed genuine cert → 0
-    * L1 ``cert_verified_genuine=True`` → fingerprint matched exactly → 0
-    * L1 status ``NO_REFERENCE``    → no reference fingerprint available;
-                                       cannot conclude cert is wrong → 0
-    * L1 ``match=True``             → cert fingerprint matches registry → 0
-    * twin status not MATCHED        → app not impersonating a PSB → 0
-    * twin MATCHED + L1 mismatch/None on a non-NO_REFERENCE entry → 1
-    """
-    if cert.get("is_psb_cert"):
-        return 0
-
-    twin_status = twin.get("status", "")
-    if twin_status not in ("MATCHED", "MATCH_FOUND"):
-        # App was NOT flagged as a twin — cert_not_psb is not meaningful here.
-        return 0
-
-    # Twin scorer explicitly confirmed the app is the genuine bank app.
-    if twin.get("genuine_app_confirmed"):
-        return 0
-
+    """Legacy name for an observed mismatch, never registry non-membership."""
     l1 = (twin.get("levels") or {}).get("L1") or {}
+    return int(l1.get("status") == "MISMATCH" and l1.get("match") is False)
 
-    # Cert fingerprint is verified to match the official PSB cert.
-    if l1.get("cert_verified_genuine") or l1.get("match") is True:
-        return 0
 
-    # No reference fingerprint in the registry — we cannot conclude mismatch.
-    # Returning 1 here caused false positives for every real bank app in the
-    # starter registry (where cert_sha256_fingerprint is blank). Fixed: treat
-    # NO_REFERENCE as "unknown", not "mismatched".
-    if l1.get("status") == "NO_REFERENCE":
-        return 0
-
-    # Re-signed cert on a PSB-matched app where we DO have a reference → 1.
-    return 1
+def _comparison_available(level: dict, certificate=False) -> bool:
+    if certificate:
+        return level.get("status") in ("MATCH", "MISMATCH") and isinstance(level.get("match"), bool)
+    return level.get("status") == "COMPLETED"
 
 
 def _dyn(dynamic: dict | None, key: str) -> float:
@@ -171,13 +111,24 @@ def _compute_features(static: dict, twin: dict, dynamic: dict | None) -> list[fl
     intent_filters = manifest.get("intent_filters") or []
     app_flags = manifest.get("application_flags") or {}
     twin_levels = twin.get("levels") or {}
+    if twin.get("status") in ("DISABLED", "FAILED", "ERROR", "NO_MATCH", "NO_REFERENCE"):
+        twin_levels = {}
+        twin = {}
 
     min_sdk = int(manifest.get("min_sdk") or 21)
     target_sdk = int(manifest.get("target_sdk") or 33)
 
     l1 = twin_levels.get("L1") or {}
     l2 = twin_levels.get("L2") or {}
+    l3 = twin_levels.get("L3") or {}
     l4 = twin_levels.get("L4") or {}
+    l5 = twin_levels.get("L5") or {}
+    masks = [_comparison_available(l1, True)] + [
+        _comparison_available(level) for level in (l2, l3, l4, l5)
+    ]
+    dynamic_available = bool(dynamic) and dynamic.get("status", "COMPLETED") == "COMPLETED"
+    if not dynamic_available:
+        dynamic = None
 
     features = [
         # ── PERMISSION FEATURES (12) ─────────────────────────────────────
@@ -186,48 +137,39 @@ def _compute_features(static: dict, twin: dict, dynamic: dict | None) -> list[fl
         # ── CERTIFICATE FEATURES (5) ─────────────────────────────────────
         # Default False: absence of cert metadata ≠ self-signed.
         float(int(cert.get("is_self_signed", False))),
-        _clamp(int(cert.get("validity_days") or 0) / 36500),
+        _clamp(int(cert.get("validity_days") or 0) / NORMALIZERS["cert_validity_days"]),
         float(int(cert.get("is_debug_cert", False))),
         float(_cert_not_psb(cert, twin)),
-        _clamp(int(cert.get("days_since_issued") or 0) / 3650),
+        _clamp(int(cert.get("days_since_issued") or 0) / NORMALIZERS["cert_days_since_issued"]),
 
         # ── MANIFEST FEATURES (8) ────────────────────────────────────────
-        _min_norm(len(exported), 10),
-        _min_norm(len(exported_receivers), 5),
-        _min_norm(len(exported_services), 5),
+        _min_norm(len(exported), NORMALIZERS["manifest_exported_count"]),
+        _min_norm(len(exported_receivers), NORMALIZERS["manifest_exported_receivers"]),
+        _min_norm(len(exported_services), NORMALIZERS["manifest_exported_services"]),
         float(_has_intent(intent_filters, "SMS_RECEIVED")),
         float(_has_intent(intent_filters, "BOOT_COMPLETED")),
         float(int(app_flags.get("allow_backup", False))),
-        _clamp((min_sdk - 1) / 35),
-        _clamp((target_sdk - 1) / 35),
+        _clamp((min_sdk - 1) / NORMALIZERS["manifest_min_sdk"]),
+        _clamp((target_sdk - 1) / NORMALIZERS["manifest_target_sdk"]),
 
         # ── STRING / CODE FEATURES (8) ───────────────────────────────────
-        _min_norm(len(strings.get("ip_address") or []), 10),
-        _min_norm(len(strings.get("url_http") or []), 20),
+        _min_norm(len(strings.get("ip_address") or []), NORMALIZERS["str_ip_count"]),
+        _min_norm(len(strings.get("url_http") or []), NORMALIZERS["str_url_count"]),
         float(int(len(strings.get("otp_regex") or []) > 0)),
-        _min_norm(len(strings.get("banking_keywords") or []), 20),
-        _min_norm(len(strings.get("suspicious_commands") or []), 5),
+        _min_norm(len(strings.get("banking_keywords") or []), NORMALIZERS["str_banking_keywords"]),
+        _min_norm(len(strings.get("suspicious_commands") or []), NORMALIZERS["str_suspicious_cmds"]),
         float(int(len(strings.get("base64_payload") or []) > 0)),
         float(int((static.get("strings") or {}).get("has_suspicious_urls", False))),
         float(int((static.get("strings") or {}).get("has_ip_addresses", False))),
 
         # ── APP TWIN FEATURES (7) ────────────────────────────────────────
-        # twin_matched=1 only when the twin engine confirms a meaningful match
-        # that is NOT the genuine bank app:
-        #   - status must be MATCHED / MATCH_FOUND
-        #   - tamper_risk_score > 0 (guards against empty-registry NO_REFERENCE)
-        #   - genuine_app_confirmed must be False (real app → NOT a threat)
-        float(int(
-            twin.get("status") in ("MATCHED", "MATCH_FOUND")
-            and (twin.get("tamper_risk_score") or 0) > 0
-            and not twin.get("genuine_app_confirmed", False)
-        )),
-        _clamp(float(twin.get("twin_similarity_score") or 0) / 100),
-        _clamp(float(l1.get("score_contribution") or 0) / 35),
-        _min_norm(len(l2.get("critical_permissions_injected") or []), 5),
-        _min_norm(len(twin.get("injected_classes") or []), 10),
-        _min_norm(len(twin.get("c2_servers") or []), 5),
-        float(int(l4.get("classification") == "CONFIRMED_VISUAL_CLONE")),
+        float(any(masks)),
+        _clamp(float(l4.get("ui_similarity_score") or 0) / NORMALIZERS["twin_ui_similarity"]) if masks[3] else 0.0,
+        _clamp(float(l1.get("score_contribution") or 0) / NORMALIZERS["twin_cert_score"]) if masks[0] else 0.0,
+        _min_norm(len(l2.get("critical_permissions_injected") or []), NORMALIZERS["twin_perm_delta"]) if masks[1] else 0.0,
+        _min_norm(l3.get("injected_classes_total", len(l3.get("injected_classes") or [])), NORMALIZERS["twin_injected_classes"]) if masks[2] else 0.0,
+        _min_norm(sum(bool(e.get("suspicious")) for e in l5.get("injected_endpoints", [])), NORMALIZERS["twin_c2_servers"]) if masks[4] else 0.0,
+        float(l4.get("classification") == "CONFIRMED_VISUAL_CLONE") if masks[3] else 0.0,
 
         # ── DYNAMIC FEATURES (12) — zeros if dynamic disabled ────────────
         _dyn(dynamic, "network_calls_count"),
@@ -244,19 +186,20 @@ def _compute_features(static: dict, twin: dict, dynamic: dict | None) -> list[fl
         _dyn(dynamic, "data_sent_total_kb"),
     ]
 
+    features.extend([float(any(masks)), *map(float, masks), float(dynamic_available)])
     return features
 
 
 class FeatureExtractor:
     """Builds the unified BankShield feature vector from stage outputs.
 
-    Output: numpy array of shape ``(52,)`` — one row per APK.
+    Output: numpy array of shape ``(N_FEATURES,)`` — one row per APK.
     """
 
     def extract(self, static: dict | None = None,
                 twin: dict | None = None,
                 dynamic: dict | None = None) -> np.ndarray:
-        """Compute the normalized (52,) feature vector as float32 numpy array."""
+        """Compute the normalized (N_FEATURES,) feature vector as float32 numpy array."""
         features = _compute_features(static or {}, twin or {}, dynamic)
         return np.asarray(features, dtype=np.float32)
 
@@ -272,20 +215,3 @@ class FeatureExtractor:
             name: round(float(value), 6)
             for name, value in zip(FEATURE_NAMES, features)
         }
-
-
-def validate_feature_vector(vec: np.ndarray) -> bool:
-    """Ensure all features are finite, in ``[0, 1]``, and the shape is (52,).
-
-    Raises AssertionError describing the violation; returns True otherwise.
-    """
-    vec = np.asarray(vec)
-    assert vec.shape == (N_FEATURES,), (
-        f"Expected {N_FEATURES} features, got {vec.shape}"
-    )
-    assert not np.any(np.isnan(vec)), "NaN detected in feature vector"
-    assert not np.any(np.isinf(vec)), "Inf detected in feature vector"
-    assert np.all((vec >= 0) & (vec <= 1.0 + 1e-9)), (
-        f"Feature out of range: {vec[(vec < 0) | (vec > 1.0 + 1e-9)]}"
-    )
-    return True
