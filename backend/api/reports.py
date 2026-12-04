@@ -5,10 +5,20 @@ from fastapi.responses import FileResponse, StreamingResponse
 import json
 from loguru import logger
 
+from backend.config import settings
 from backend.database import get_db
 from backend.worker.pipeline import PENDING_STAGES
+from pipeline.stage6_ml.predictor import cached_result_is_current
 
 router = APIRouter()
+
+# Conventional per-job artifact names, used when report metadata is missing
+# (e.g. the DB was re-seeded but the files on disk survived).
+_ARTIFACT_NAMES = {
+    "pdf": "bankshield_report_{job_id}.pdf",
+    "ioc_json": "iocs_{job_id}.json",
+    "ioc_stix": "iocs_{job_id}.stix.json",
+}
 
 
 # Feature names that are permission- or infrastructure-driven and routinely
@@ -49,6 +59,20 @@ def _features_lookup(features: dict):
     return lookup
 
 
+def _prefer_latest_analysis(job: dict | None, result: dict | None) -> bool:
+    """Whether a superseded job record should defer to the latest analysis.
+
+    A job document is an immutable record of one run, so re-uploading the same
+    APK creates a new job. When that APK has since been re-analysed under the
+    current scoring contract, the report must show the current verdict rather
+    than the job-level one (which is how a genuine app kept displaying the old
+    MEDIUM score on its earlier result link).
+    """
+    if not result or not cached_result_is_current(result):
+        return False
+    return not cached_result_is_current(job)
+
+
 def _analyst_hint(static, twin, vt, ml, features, genai):
     """Flag likely ML false positives based on corroborating evidence.
 
@@ -70,8 +94,12 @@ def _analyst_hint(static, twin, vt, ml, features, genai):
     vt_mal = vt.get("malicious_count") or 0
     vt_clean = vt_total > 0 and vt_mal == 0
 
-    c2_confirmed = feat_values("twin_c2_servers", 0) > 0 or bool(twin.get("c2_servers"))
-    tamper_high = (twin.get("tamper_risk_score") or 0) > 0.5
+    # c2_servers now also lists unconfirmed "suspicious" endpoints, so use the
+    # engine's confirmed flag instead of mere list presence.
+    c2_confirmed = feat_values("twin_c2_servers", 0) > 0 or bool(twin.get("c2_confirmed"))
+    # tamper_risk_score is 0–100, not a probability (it used to be compared to
+    # 0.5, which made every matched app look "tampered").
+    tamper_high = (twin.get("tamper_risk_score") or 0) > 50
     twin_no_match = twin.get("status") in ("NO_MATCH", "DISABLED", None)
 
     shap = (ml.get("explanation") or {}).get("top_features") or []
@@ -127,18 +155,21 @@ async def get_report(job_id: str):
     async with get_db() as db:
         job = await db.jobs.find_one({"job_id": job_id})
         result = await db.analysis_results.find_one({"job_id": job_id})
+        if not result and job and job.get("sha256"):
+            # The same APK may have been re-analysed under a newer job.
+            result = await db.analysis_results.find_one({"sha256": job["sha256"]})
 
     if not job:
         raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
 
+    sources = (result, job) if _prefer_latest_analysis(job, result) else (job, result)
+
     def _pick(*keys):
         for key in keys:
-            val = (job or {}).get(key)
-            if val:
-                return val
-            val = (result or {}).get(key)
-            if val:
-                return val
+            for source in sources:
+                val = (source or {}).get(key)
+                if val:
+                    return val
         return None
 
     return {
@@ -170,21 +201,25 @@ async def _resolve_artifact(job_id: str, kind: str) -> Path:
     async with get_db() as db:
         job = await db.jobs.find_one({"job_id": job_id})
         result = await db.analysis_results.find_one({"job_id": job_id})
-    reports = (job or {}).get("reports") or (result or {}).get("reports") or {}
+
+    # Same precedence as get_report: a superseded job record defers to the
+    # latest analysis, so its report link downloads the regenerated artifact.
+    sources = (result, job) if _prefer_latest_analysis(job, result) else (job, result)
 
     key_map = {
         "pdf": "pdf_path",
         "ioc_json": "ioc_json_path",
         "ioc_stix": "ioc_stix_path",
     }
-    candidates = [reports.get(key_map[kind])]
-    base = Path("/tmp/bankshield/work") / job_id / "reports"
-    names = {
-        "pdf": f"bankshield_report_{job_id}.pdf",
-        "ioc_json": f"iocs_{job_id}.json",
-        "ioc_stix": f"iocs_{job_id}.stix.json",
-    }
-    candidates.append(str(base / names[kind]))
+    candidates = []
+    for source in sources:
+        source = source or {}
+        candidates.append((source.get("reports") or {}).get(key_map[kind]))
+        # Conventional per-job layout, honouring APP_WORK_DIR (start.ps1
+        # overrides the Linux default on Windows).
+        source_job_id = source.get("job_id") or job_id
+        candidates.append(str(Path(settings.app_work_dir) / source_job_id / "reports"
+                          / _ARTIFACT_NAMES[kind].format(job_id=source_job_id)))
 
     for candidate in candidates:
         if candidate and Path(candidate).exists():

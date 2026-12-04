@@ -6,13 +6,14 @@ from pathlib import Path
 from loguru import logger
 
 from .cert_comparator import CertificateComparator
-from .code_diff import CodeDiffer
+from .code_diff import CodeDiffer, code_payload_digest
 from .manifest_diff import ManifestDiffer
 from .network_diff import NetworkDiffer
 from .scorer import TwinScorer
 from .ui_comparator import UIComparator
 
 PSB_REGISTRY_PATH = Path(__file__).parent / "psb_registry.json"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 # Package name segments that are structural noise — shared by almost every
 # Android app — and should NOT count as a brand match.
@@ -58,6 +59,9 @@ class AppTwinEngine:
     ``typosquat``   — package name is similar AND shares a brand token with a
                       known PSB app (possible look-alike); requires both
                       brand-token overlap AND ratio ≥ 0.82
+    ``code_clone``  — the compiled DEX payload is byte-identical to a measured
+                      reference while the package name differs (rebranded
+                      clone that name matching cannot see)
     """
 
     def __init__(self, registry_path: str | None = None):
@@ -73,7 +77,7 @@ class AppTwinEngine:
         self.scorer = TwinScorer()
 
     def analyze(self, suspicious_apk: str, static_result: dict, work_dir: str) -> dict:
-        candidate = self._identify_candidate(static_result)
+        candidate = self._identify_candidate(static_result, suspicious_apk)
 
         if not candidate:
             return {
@@ -82,6 +86,8 @@ class AppTwinEngine:
                 "twin_similarity_score": 0,
                 "tamper_risk_score": 0,
                 "risk_classification": "LOW",
+                "reference_available": False,
+                "reference_note": "No registry candidate matched; no certificate/code/UI comparison was possible.",
             }
 
         logger.info(
@@ -96,10 +102,20 @@ class AppTwinEngine:
             candidate.update(permissions=None, hardcoded_endpoints=[],
                              class_inventory={}, resource_phash_corpus={})
 
+        # apk_path in the registry is repo-relative so it keeps working no
+        # matter which directory the API/worker was started from.
+        apk_path = candidate.get("apk_path")
+        if apk_path:
+            ref_path = Path(apk_path)
+            if not ref_path.is_absolute():
+                ref_path = PROJECT_ROOT / ref_path
+            candidate["apk_path"] = str(ref_path) if ref_path.exists() else ""
+
         results = {
             "L1": self.cert_comparator.compare(static_result, candidate, self.registry),
             "L2": self.manifest_differ.diff(static_result, candidate),
-            "L3": self.code_differ.diff(static_result, candidate, work_dir),
+            "L3": self.code_differ.diff(static_result, candidate, work_dir,
+                                        suspicious_apk=suspicious_apk),
             "L4": self.ui_comparator.compare(static_result, candidate, work_dir),
             "L5": self.network_differ.diff(static_result, candidate),
         }
@@ -110,17 +126,28 @@ class AppTwinEngine:
             level.get("status") in ("MATCH", "MISMATCH", "COMPLETED")
             for level in results.values()
         )
+        if not report["reference_available"]:
+            report["reference_note"] = (
+                "Package name matched a registry entry, but no reference APK or certificate "
+                "fingerprint was available; tamper score and similarity are not measured."
+            )
         report["match_type"] = candidate.get("_match_type", "unknown")
         return report
 
-    def _identify_candidate(self, static_result: dict) -> dict | None:
+    def _identify_candidate(self, static_result: dict,
+                            suspicious_apk: str | None = None) -> dict | None:
         pkg = (static_result.get("manifest") or {}).get("package_name") or ""
 
         # ── Phase 1: Exact package name match ─────────────────────────────
+        # ``package_aliases`` records former/alternate package names for the
+        # same measured reference app (e.g. com.sbi.lotus ->
+        # com.sbi.lotusintouch) so older samples and reports still resolve.
         for entry in self.registry["apps"]:
-            if entry["package_name"] == pkg:
-                entry["_match_type"] = "exact"
-                return entry
+            names = {entry["package_name"], *(entry.get("package_aliases") or [])}
+            if pkg in names:
+                matched = dict(entry)
+                matched["_match_type"] = "exact"
+                return matched
 
         # ── Phase 2: Brand-token-gated fuzzy match ─────────────────────────
         # A typosquat candidate must:
@@ -139,20 +166,20 @@ class AppTwinEngine:
         best_match = None
         best_ratio = 0.0
         for entry in self.registry["apps"]:
-            ref_pkg = entry["package_name"]
-            ref_tokens = _brand_tokens(ref_pkg)
+            ref_names = [entry["package_name"], *(entry.get("package_aliases") or [])]
+            for ref_pkg in ref_names:
+                ref_tokens = _brand_tokens(ref_pkg)
 
-            # Require at least one shared brand token (the core guard).
-            shared_tokens = suspicious_tokens & ref_tokens
-            if not shared_tokens:
-                continue
+                # Require at least one shared brand token (the core guard).
+                shared_tokens = suspicious_tokens & ref_tokens
+                if not shared_tokens:
+                    continue
 
-            ratio = SequenceMatcher(None, pkg, ref_pkg).ratio()
-            if ratio > best_ratio:
-                best_ratio = ratio
-                best_match = entry
-                best_match = dict(entry)  # shallow copy to avoid mutating registry
-                best_match["_shared_tokens"] = sorted(shared_tokens)
+                ratio = SequenceMatcher(None, pkg, ref_pkg).ratio()
+                if ratio > best_ratio:
+                    best_ratio = ratio
+                    best_match = dict(entry)  # shallow copy to avoid mutating registry
+                    best_match["_shared_tokens"] = sorted(shared_tokens)
 
         # Secondary ratio threshold (0.82) after the brand-token gate.
         if best_ratio >= 0.82 and best_match:
@@ -162,5 +189,26 @@ class AppTwinEngine:
             )
             best_match["_match_type"] = "typosquat"
             return best_match
+
+        # ── Phase 3: exact code-payload identity ──────────────────────────
+        # A repackager usually changes the package name and the signature but
+        # keeps the compiled code. A DEX payload that is byte-identical to a
+        # measured reference therefore identifies a rebranded clone even when
+        # the package name resembles nothing in the registry.
+        if suspicious_apk:
+            digest = code_payload_digest(suspicious_apk)
+            if digest:
+                for entry in self.registry["apps"]:
+                    if entry.get("code_digest") != digest:
+                        continue
+                    if entry.get("package_name") == pkg:
+                        continue  # Phase 1 already resolved the identical name
+                    matched = dict(entry)
+                    matched["_match_type"] = "code_clone"
+                    logger.info(
+                        f"Code-payload clone for '{pkg}': compiled DEX is "
+                        f"byte-identical to {entry['package_name']}"
+                    )
+                    return matched
 
         return None

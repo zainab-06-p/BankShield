@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     # ── Application ──────────────────────────────────────────────────────
     app_env: str = "development"                # development | production
     app_secret_key: str = "change-me-in-production-use-secrets-module"
-    app_max_apk_size_mb: int = 150
+    app_max_apk_size_mb: int = 250
     app_upload_dir: str = "/tmp/bankshield/uploads"
     app_work_dir: str = "/tmp/bankshield/work"
 

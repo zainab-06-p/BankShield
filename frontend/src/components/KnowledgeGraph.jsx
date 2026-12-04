@@ -25,7 +25,11 @@ function tipBody(n) {
   if (n.package_name) rows.push(['Package', n.package_name])
   if (n.sha256) rows.push(['SHA-256', `${n.sha256.slice(0, 16)}…`])
   if (n.risk_class) rows.push(['Risk', n.risk_class])
-  if (n.confidence) rows.push(['Confidence', (n.confidence * 100).toFixed(1) + '%'])
+  if (n.method === 'rule_based') {
+    if (n.score != null) rows.push(['Risk points', `${Number(n.score).toFixed(1)} / 100`])
+  } else if (n.confidence) {
+    rows.push(['Confidence', (n.confidence * 100).toFixed(1) + '%'])
+  }
   if (n.hostname) rows.push(['Host', n.hostname])
   if (n.ip_address) rows.push(['IP', n.ip_address])
   if (n.port) rows.push(['Port', n.port])

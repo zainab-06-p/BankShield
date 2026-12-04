@@ -184,6 +184,15 @@ export default function AnalysisResult() {
   }
 
   const verdictColor = RISK_COLORS[report?.ml?.risk_class]
+  const ruleBased = report?.ml?.method === 'rule_based'
+  // Rule-based scores are 0–100 risk points, not calibrated probabilities.
+  const dialValue = ruleBased && report?.ml?.score != null
+    ? report.ml.score / 100
+    : report?.ml?.confidence
+  const twinSimilarity = report?.twin?.twin_similarity_score
+  const twinReference = report?.twin?.reference_available !== false
+  const twinGenuine = report?.twin?.genuine_app_confirmed === true
+  const twinSimilarityMeasured = twinReference && !twinGenuine && twinSimilarity != null
 
   return (
     <div>
@@ -296,8 +305,8 @@ export default function AnalysisResult() {
                   <span className="accent-bar" /> Verdict
                 </div>
                 <div className="risk-dial-wrap">
-                  <RiskDial riskClass={report?.ml?.risk_class} confidence={report?.ml?.confidence}
-                    scoreLabel={report?.ml?.method === 'rule_based' ? 'heuristic score' : 'confidence'} />
+                  <RiskDial riskClass={report?.ml?.risk_class} confidence={dialValue}
+                    scoreLabel={ruleBased ? (report?.ml?.score != null ? 'heuristic score' : 'heuristic estimate') : 'confidence'} />
                   <div style={{ flex: 1 }}>
                     <div className="mb" style={{ marginBottom: 8 }}>
                       <RiskBars probabilities={report?.ml?.probabilities} />
@@ -306,8 +315,14 @@ export default function AnalysisResult() {
                       )}
                     </div>
                     <div className="text-sm faint">
-                      Method: {report?.ml?.method} · model {report?.ml?.model_version} · scored {fmtDate(report?.ml?.scored_at)}
+                      Method: {report?.ml?.method} · model {report?.ml?.model_version || '—'} · scored {fmtDate(report?.ml?.scored_at)}
                     </div>
+                    {ruleBased && (
+                      <div className="text-sm faint" style={{ marginTop: 4 }}>
+                        Risk points: {report?.ml?.score != null ? `${Number(report.ml.score).toFixed(1)} / 100` : '—'}
+                        {report?.ml?.fallback_reason ? ` · model unavailable: ${report.ml.fallback_reason}` : ''}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -324,7 +339,15 @@ export default function AnalysisResult() {
                   <Dl k="MD5" v={shortHash(report?.intake?.md5, 20)} />
                   <Dl k="SHA-1" v={shortHash(report?.intake?.sha1, 20)} />
                   <Dl k="SHA-256" v={report?.intake?.sha256} />
-                  <Dl k="Twin match" v={report?.twin?.twin_similarity_score != null ? `${(report.twin.twin_similarity_score * 100).toFixed(1)}% similarity` : report?.twin?.message} />
+                  <Dl k="Twin match" v={
+                    report?.twin?.status === 'NO_MATCH'
+                      ? report?.twin?.message
+                      : twinGenuine
+                        ? 'Genuine certificate — reference app itself'
+                        : twinSimilarityMeasured
+                          ? `${Number(twinSimilarity).toFixed(1)}% similarity`
+                          : 'Reference APK/cert unavailable — not measured'
+                  } />
                 </dl>
               </div>
 
@@ -547,16 +570,27 @@ export default function AnalysisResult() {
               ) : (
                 <div className="row mb" style={{ alignItems: 'flex-start' }}>
                   <div style={{ flex: 1 }}>
+                    {!twinReference && (
+                      <div className="notice notice-warn mb" style={{ marginBottom: 12 }}>
+                        <span>⚠️</span>
+                        <span>
+                          {report?.twin?.reference_note
+                            || 'A package-name match was found, but the registry has no reference APK or certificate fingerprint for this app.'}
+                          {' '}Tamper score <strong>0 means “not measured”</strong>, not “safe”.
+                          Static/ML risk is the primary signal.
+                        </span>
+                      </div>
+                    )}
                     <dl className="kv">
                       <Dl k="Matched app" v={report?.twin?.matched_real_app} />
-                      <Dl k="Twin similarity" v={report?.twin?.twin_similarity_score != null ? `${Number(report.twin.twin_similarity_score).toFixed(1)}%` : undefined} />
-                      <Dl k="Tamper risk" v={report?.twin?.tamper_risk_score != null ? `${Number(report.twin.tamper_risk_score).toFixed(1)} / 100` : undefined} />
-                      <Dl k="Risk classification" v={report?.twin?.risk_classification} />
+                      <Dl k="Twin similarity" v={twinGenuine ? 'Genuine certificate (reference app itself)' : twinSimilarityMeasured ? `${Number(twinSimilarity).toFixed(1)}%` : 'Not measured (no reference)'} />
+                      <Dl k="Tamper risk" v={twinReference && report?.twin?.tamper_risk_score != null ? `${Number(report.twin.tamper_risk_score).toFixed(1)} / 100` : 'Not measured (no reference)'} />
+                      <Dl k="Risk classification" v={twinReference ? report?.twin?.risk_classification : 'UNKNOWN'} />
                       <Dl k="C2 confirmed" v={report?.twin?.c2_confirmed != null ? String(report.twin.c2_confirmed) : undefined} />
                     </dl>
                     {report?.twin?.c2_servers?.length > 0 && (
                       <div className="mt">
-                        <div className="text-sm faint mb">C2 Servers</div>
+                        <div className="text-sm faint mb">Suspicious endpoints (unconfirmed)</div>
                         {report.twin.c2_servers.map(s => (
                           <span key={s} className="chip mono">{s}</span>
                         ))}
@@ -583,11 +617,18 @@ export default function AnalysisResult() {
                     )}
                   </div>
                   <div style={{ width: 180 }}>
-                    <RiskDial
-                      riskClass={report?.twin?.risk_classification}
-                      confidence={(report?.twin?.twin_similarity_score || 0) / 100}
-                      size={120}
-                    />
+                    {twinReference ? (
+                      <RiskDial
+                        riskClass={report?.twin?.risk_classification}
+                        confidence={(report?.twin?.twin_similarity_score || 0) / 100}
+                        size={120}
+                        scoreLabel="similarity"
+                      />
+                    ) : (
+                      <div className="empty" style={{ fontSize: 12 }}>
+                        No reference to measure tamper risk
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -604,9 +645,22 @@ export default function AnalysisResult() {
                 <RiskBars probabilities={report?.ml?.probabilities} />
                 <dl className="kv mt">
                   <Dl k="Method" v={report?.ml?.method} />
-                  <Dl k="Model" v={report?.ml?.model_version} />
+                  <Dl k="Model" v={report?.ml?.model_version || '—'} />
+                  <Dl k="Score kind" v={report?.ml?.confidence_kind} />
+                  <Dl k={ruleBased ? 'Risk points' : 'Confidence'} v={
+                    ruleBased
+                      ? (report?.ml?.score != null ? `${Number(report.ml.score).toFixed(1)} / 100` : undefined)
+                      : (report?.ml?.confidence != null ? `${(report.ml.confidence * 100).toFixed(1)}%` : undefined)
+                  } />
                   <Dl k="Scored at" v={fmtDate(report?.ml?.scored_at)} />
+                  <Dl k="Fallback reason" v={report?.ml?.fallback_reason} />
                 </dl>
+                {ruleBased && (
+                  <p className="text-sm faint">
+                    The trained ensemble is not loaded, so these are uncalibrated rule points —
+                    not a measured accuracy or a calibrated probability.
+                  </p>
+                )}
               </div>
               <div className="card">
                 <div className="card-title">

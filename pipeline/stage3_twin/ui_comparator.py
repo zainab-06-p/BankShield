@@ -62,18 +62,26 @@ class UIComparator:
     """
 
     def compare(self, static_result: dict, candidate: dict, work_dir: str) -> dict:
-        real_corpus = candidate.get("resource_phash_corpus") or {}
-
-        # If a real corpus APK is available, measure its hashes on the fly.
-        if not real_corpus and candidate.get("apk_path") and Path(candidate["apk_path"]).exists():
-            real_corpus = self._corpus_from_apk(candidate["apk_path"])
-
         suspicious_corpus = _image_corpus(Path(work_dir) / "apktool_out" / "res")
 
         output = {
             "level": "L4_UI",
             "suspicious_drawables": len(suspicious_corpus),
         }
+
+        # Without decoded resources there is nothing to compare. Return before
+        # attempting to decode the (large) reference APK so a missing apktool
+        # does not add a failed subprocess per analysis.
+        if not suspicious_corpus:
+            output.update(status="UNAVAILABLE", ui_similarity_score=0.0,
+                          classification="UNKNOWN", level_score=0, score_contribution=0)
+            return output
+
+        real_corpus = candidate.get("resource_phash_corpus") or {}
+
+        # If a real corpus APK is available, measure its hashes on the fly.
+        if not real_corpus and candidate.get("apk_path") and Path(candidate["apk_path"]).exists():
+            real_corpus = self._corpus_from_apk(candidate["apk_path"])
 
         if not real_corpus:
             output.update({
@@ -86,10 +94,6 @@ class UIComparator:
             return output
 
         real_paths = list(real_corpus.keys())
-        if not suspicious_corpus:
-            output.update(status="UNAVAILABLE", ui_similarity_score=0.0,
-                          classification="UNKNOWN", level_score=0, score_contribution=0)
-            return output
         matched = 0
         nearest: dict[str, int] = {}
         for sus_path, sus_hash in suspicious_corpus.items():

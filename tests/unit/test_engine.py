@@ -1,7 +1,9 @@
 import json
+import zipfile
 
 import pytest
 
+from pipeline.stage3_twin.code_diff import code_payload_digest
 from pipeline.stage3_twin.engine import AppTwinEngine
 
 REGISTRY = {
@@ -107,3 +109,65 @@ def test_cert_mismatch_escalates(tmp_path):
     result = engine.analyze("/tmp/nonexistent.apk", static, str(tmp_path))
     assert result["levels"]["L1"]["match"] is False
     assert result["levels"]["L1"]["level_score"] == 100
+
+
+def test_exact_package_resigned_clone_floor(tmp_path):
+    """Re-signed APK with identical code/permissions must still be HIGH."""
+    engine = AppTwinEngine(_write_registry(tmp_path))
+    engine.registry["apps"][0]["permissions"] = [
+        "android.permission.INTERNET", "android.permission.CAMERA",
+        "android.permission.READ_SMS",
+    ]
+    result = engine.analyze("unused.apk", _static_result(), str(tmp_path))
+    assert result["levels"]["L1"]["status"] == "MISMATCH"
+    assert result["tamper_risk_score"] >= 65
+    assert result["risk_classification"] in ("HIGH", "CRITICAL")
+
+
+def test_code_payload_clone_identified_without_name_match(tmp_path):
+    """A rebranded rebuild of a bank app is matched by its compiled code."""
+    apk = tmp_path / "rebrand.apk"
+    with zipfile.ZipFile(apk, "w") as zf:
+        zf.writestr("classes.dex", b"dex\n035\x00 payload reused from the bank app")
+
+    registry = json.loads(json.dumps(REGISTRY))
+    registry["apps"][0]["code_digest"] = code_payload_digest(apk)
+    path = tmp_path / "code_clone.json"
+    path.write_text(json.dumps(registry))
+
+    engine = AppTwinEngine(str(path))
+    candidate = engine._identify_candidate(
+        _static_result(pkg="com.sbi.otpsecureapp"), suspicious_apk=str(apk)
+    )
+    assert candidate is not None
+    assert candidate["package_name"] == "com.bankofindia.BOIMobile"
+    assert candidate["_match_type"] == "code_clone"
+
+
+def test_code_payload_is_not_used_without_identity(tmp_path):
+    """Differing code must not be claimed as a clone."""
+    apk = tmp_path / "other.apk"
+    with zipfile.ZipFile(apk, "w") as zf:
+        zf.writestr("classes.dex", b"dex\n035\x00 different code")
+
+    registry = json.loads(json.dumps(REGISTRY))
+    registry["apps"][0]["code_digest"] = "0" * 64
+    path = tmp_path / "mismatch.json"
+    path.write_text(json.dumps(registry))
+
+    engine = AppTwinEngine(str(path))
+    assert engine._identify_candidate(
+        _static_result(pkg="com.sbi.otpsecureapp"), suspicious_apk=str(apk)
+    ) is None
+
+
+def test_package_aliases_resolve_to_measured_entry(tmp_path):
+    registry = json.loads(json.dumps(REGISTRY))
+    registry["apps"][0]["package_aliases"] = ["com.old.bankofindia"]
+    path = tmp_path / "aliases.json"
+    path.write_text(json.dumps(registry))
+    engine = AppTwinEngine(str(path))
+    candidate = engine._identify_candidate(_static_result(pkg="com.old.bankofindia"))
+    assert candidate is not None
+    assert candidate["package_name"] == "com.bankofindia.BOIMobile"
+    assert candidate["_match_type"] == "exact"

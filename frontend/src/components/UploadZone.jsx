@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
 import { api } from '../utils/api.js'
 
+const MAX_APK_MB = 250 // keep in sync with APP_MAX_APK_SIZE_MB in the backend
+
 const SAMPLE_URLS = [
   {
     label: 'Authentic · F-Droid client',
@@ -30,8 +32,8 @@ export default function UploadZone({ onUploaded }) {
       setError('Only .apk files are supported.')
       return
     }
-    if (file.size > 100 * 1024 * 1024) {
-      setError('File exceeds the 100 MB limit.')
+    if (file.size > MAX_APK_MB * 1024 * 1024) {
+      setError(`File exceeds the ${MAX_APK_MB} MB limit.`)
       return
     }
     setError(null)
@@ -105,7 +107,7 @@ export default function UploadZone({ onUploaded }) {
           <span className="btn btn-primary" onClick={(e) => { e.preventDefault(); inputRef.current?.click() }}>
             Select APK
           </span>
-          <div className="file-hint">Android Package Archive (.apk) · max 100 MB</div>
+          <div className="file-hint">Android Package Archive (.apk) · max {MAX_APK_MB} MB</div>
         </div>
       )}
 
@@ -126,7 +128,7 @@ export default function UploadZone({ onUploaded }) {
             </button>
           </div>
           <div className="text-sm faint mt" style={{ marginTop: 10 }}>
-            The file is streamed server-side, size-capped at {100} MB, validated as a real APK, then
+            The file is streamed server-side, size-capped at {MAX_APK_MB} MB, validated as a real APK, then
             queued through the same 9-stage pipeline as a file upload.
             Private/loopback hosts are blocked by default (SSRF guard).
           </div>

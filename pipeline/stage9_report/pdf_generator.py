@@ -60,6 +60,18 @@ class ThreatReportPDF:
     def _score_label(ml):
         return "Uncalibrated heuristic score" if ml.get("method") == "rule_based" else "Model confidence"
 
+    @staticmethod
+    def _score_value(ml):
+        """Risk points for the fallback, calibrated probability for the ensemble."""
+        if ml.get("method") == "rule_based":
+            score = ml.get("score")
+            return f"{float(score):.1f} / 100" if score is not None else "—"
+        return f"{float(ml.get('confidence', 0) or 0) * 100:.1f}%"
+
+    @staticmethod
+    def _twin_available(twin):
+        return twin.get("reference_available") is not False
+
     def generate(self, analysis: dict, output_path: str) -> str:
         """Render the report and return the output path."""
         output_path = Path(output_path)
@@ -137,8 +149,23 @@ class ThreatReportPDF:
             HRFlowable(width="100%", thickness=1, color=BORDER, spaceAfter=8),
         ]
 
+    @staticmethod
+    def _cell_text(value, limit: int = 400) -> str:
+        """Bound a table cell's text so a single row always fits one page.
+
+        Mined strings can be multi-kilobyte payloads; an unsplittable table
+        row taller than the frame aborts the whole document. Full values stay
+        available in the IOC JSON/STIX bundles.
+        """
+        text = str(value)
+        return text if len(text) <= limit else text[: limit - 1] + "…"
+
     def _key_value_rows(self, rows: list[list]) -> Table:
-        t = Table([[Paragraph(k, self._style_muted_bold()), Paragraph(str(v), self._body_plain())]
+        # Values come from the scanned APK (URLs, regexes, payload strings,
+        # certificate DNs). ReportLab parses paragraph text as XML, so raw
+        # values containing '<' truncate the tag parser and abort the PDF.
+        t = Table([[Paragraph(self._escape(self._cell_text(k)), self._style_muted_bold()),
+                    Paragraph(self._escape(self._cell_text(v)), self._body_plain())]
                    for k, v in rows], colWidths=["28%", "72%"])
         t.setStyle(TableStyle([
             ("ROWBACKGROUNDS", (0, 0), (-1, -1), [BG, colors.white]),
@@ -159,7 +186,7 @@ class ThreatReportPDF:
         color = RISK_COLORS.get(text, colors.HexColor("#64748B"))
         fg = RISK_CHIP_TEXT.get(text, colors.white)
         return Paragraph(
-            f"<font color={fg.hexval()}>{text}</font>",
+            f"<font color={fg.hexval()}>{self._escape(str(text))}</font>",
             ParagraphStyle("Chip", backColor=color, alignment=TA_CENTER, leading=18,
                            fontName="Helvetica-Bold", fontSize=13),
         )
@@ -182,13 +209,13 @@ class ThreatReportPDF:
         ]
 
         # Risk score hero panel
-        score = ml.get("confidence", 0)
         hero = Table(
             [[
                 Paragraph("RISK CLASSIFICATION", styles["_hero_label"]),
                 Paragraph(
-                    f"{risk_class}<br/><font size=9 color=#64748B>{self._score_label(ml)} "
-                    f"{float(score) * 100:.1f}%</font>",
+                    f"{self._escape(str(risk_class))}<br/>"
+                    f"<font size=9 color=#64748B>{self._escape(str(self._score_label(ml)))} "
+                    f"{self._escape(str(self._score_value(ml)))}</font>",
                     ParagraphStyle("HeroScore", fontName="Helvetica-Bold", fontSize=26,
                                    textColor=risk_color, leading=30, alignment=TA_CENTER),
                 ),
@@ -252,9 +279,13 @@ class ThreatReportPDF:
         elements.append(Spacer(1, 0.3 * cm))
 
         rows = [
-            ("App-Twin tamper score", f"{twin.get('tamper_risk_score', 0) or 0:.0f} / 100"),
-            ("Twin similarity (UI)", f"{twin.get('twin_similarity_score', 0) or 0:.1f}%"),
-            (self._score_label(ml), f"{float(ml.get('confidence', 0) or 0) * 100:.1f}%"),
+            ("App-Twin tamper score",
+             f"{twin.get('tamper_risk_score', 0) or 0:.0f} / 100" if self._twin_available(twin)
+             else "Not measured (no reference)"),
+            ("Twin similarity (UI)",
+             f"{twin.get('twin_similarity_score', 0) or 0:.1f}%" if self._twin_available(twin)
+             else "Not measured (no reference)"),
+            (self._score_label(ml), self._score_value(ml)),
             ("ML scoring method", ml.get("method", "—")),
             ("C2 confirmed", "Yes" if twin.get("c2_confirmed") else "No"),
             ("VirusTotal detection",
@@ -372,22 +403,27 @@ class ThreatReportPDF:
 
         if twin.get("status") != "MATCHED":
             elements.append(Paragraph(
-                "No match against the PSB reference registry. Tamper engine: "
-                f"{twin.get('status', 'NO_MATCH')} — {twin.get('message', '')}",
+                self._escape(
+                    "No match against the PSB reference registry. Tamper engine: "
+                    f"{twin.get('status', 'NO_MATCH')} — {twin.get('message', '')}"
+                ),
                 self._body_plain(),
             ))
             elements.append(Spacer(1, 0.3 * cm))
             elements.append(self._key_value_rows([
                 ("Matched real app", twin.get("matched_real_app", "No match found")),
-                ("Tamper risk score", f"{twin.get('tamper_risk_score', 0) or 0:.0f} / 100"),
+                ("Tamper risk score", f"{twin.get('tamper_risk_score', 0) or 0:.0f} / 100"
+                 if self._twin_available(twin) else "Not measured (no reference)"),
             ]))
             return elements
 
         rows = [
             ("Matched real app", twin.get("matched_real_app", "—")),
-            ("Tamper risk score", f"{twin.get('tamper_risk_score', 0) or 0:.0f} / 100"),
-            ("Risk classification", twin.get("risk_classification", "—")),
-            ("Twin similarity (UI)", f"{twin.get('twin_similarity_score', 0) or 0:.1f}%"),
+            ("Tamper risk score", f"{twin.get('tamper_risk_score', 0) or 0:.0f} / 100"
+             if self._twin_available(twin) else "Not measured (no reference)"),
+            ("Risk classification", twin.get("risk_classification", "—") if self._twin_available(twin) else "UNKNOWN"),
+            ("Twin similarity (UI)", f"{twin.get('twin_similarity_score', 0) or 0:.1f}%"
+             if self._twin_available(twin) else "Not measured (no reference)"),
             ("Injected classes", ", ".join(twin.get("injected_classes", [])[:6]) or "None"),
             ("C2 servers", ", ".join(twin.get("c2_servers", [])[:6]) or "None"),
             ("C2 confirmed", "Yes" if twin.get("c2_confirmed") else "No"),
@@ -432,8 +468,10 @@ class ThreatReportPDF:
 
         if vt.get("status") not in ("COMPLETED", "CACHE_HIT"):
             elements.append(Paragraph(
-                f"VirusTotal lookup: {vt.get('status', 'NOT_RUN')}"
-                + (f" — {vt.get('message', '')}" if vt.get("message") else ""),
+                self._escape(
+                    f"VirusTotal lookup: {vt.get('status', 'NOT_RUN')}"
+                    + (f" — {vt.get('message', '')}" if vt.get("message") else "")
+                ),
                 self._body_plain(),
             ))
             return elements
@@ -477,7 +515,7 @@ class ThreatReportPDF:
             ("Risk class", ml.get("risk_class", "—")),
             ("Method", ml.get("method", "—")),
             ("Model version", ml.get("model_version", "—")),
-            (self._score_label(ml), f"{float(ml.get('confidence', 0) or 0) * 100:.1f}%"),
+            (self._score_label(ml), self._score_value(ml)),
         ]
         elements.append(self._key_value_rows(rows))
         elements.append(Spacer(1, 0.3 * cm))
@@ -567,8 +605,10 @@ class ThreatReportPDF:
 
         if graph.get("status") != "COMPLETED":
             elements.append(Paragraph(
-                f"Knowledge graph: {graph.get('status', 'NOT_RUN')}"
-                + (f" — {graph.get('message', '')}" if graph.get('message') else ""),
+                self._escape(
+                    f"Knowledge graph: {graph.get('status', 'NOT_RUN')}"
+                    + (f" — {graph.get('message', '')}" if graph.get('message') else "")
+                ),
                 self._body_plain(),
             ))
             return elements
@@ -582,7 +622,7 @@ class ThreatReportPDF:
 
         if graph.get("message"):
             elements.append(Spacer(1, 0.2 * cm))
-            elements.append(Paragraph(graph["message"], self._body_plain()))
+            elements.append(Paragraph(self._escape(str(graph["message"])), self._body_plain()))
 
         if graph.get("campaign_linkages"):
             elements.append(Paragraph("Linked samples", styles["h2"]))
@@ -609,16 +649,20 @@ class ThreatReportPDF:
         elements = self._section_header("11", "AI THREAT NARRATIVE", styles)
 
         elements.append(Paragraph(
-            f"Generated via {genai.get('method', 'template')}"
-            + (f" ({genai.get('model_used', 'template')})" if genai.get("model_used") else "")
-            + (f" — fallback: {genai.get('fallback_reason', '')}" if genai.get("fallback_reason") else ""),
+            self._escape(
+                f"Generated via {genai.get('method', 'template')}"
+                + (f" ({genai.get('model_used', 'template')})" if genai.get("model_used") else "")
+                + (f" — fallback: {genai.get('fallback_reason', '')}" if genai.get("fallback_reason") else "")
+            ),
             styles["muted"],
         ))
         elements.append(Spacer(1, 0.2 * cm))
 
-        # Render narrative sectioned text as paragraphs.
+        # Render narrative sectioned text as paragraphs. The narrative quotes
+        # strings mined from the APK, so it must be XML-escaped like any other
+        # untrusted text.
         for block in self._split_narrative(narrative):
-            elements.append(Paragraph(block, self._body_plain()))
+            elements.append(Paragraph(self._escape(block), self._body_plain()))
             elements.append(Spacer(1, 0.15 * cm))
         return elements
 

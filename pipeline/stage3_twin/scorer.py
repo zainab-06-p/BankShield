@@ -29,6 +29,14 @@ class TwinScorer:
     This prevents the scenario where a real banking app is matched via exact
     package name, L1 cert correctly matches (proving it's genuine), but L2/L3
     noise from the empty registry still inflates the score.
+
+    Re-signed clone floor
+    ---------------------
+    When L1 reports a certificate MISMATCH against a measured reference and the
+    APK identifies as that app by exact package name, typosquat, or an
+    identical compiled-code payload, the tamper risk is floored at 65 (HIGH) —
+    85 (CRITICAL) when injected code, injected critical permissions or C2 were
+    also measured.
     """
 
     def compute(self, results: dict, candidate: dict) -> dict:
@@ -75,19 +83,59 @@ class TwinScorer:
 
         c2_confirmed = any(results.get(l, {}).get("c2_confirmed") for l in levels)
         tamper_risk = weighted + (C2_BONUS if c2_confirmed else 0.0)
+
+        # ── Re-signed clone floor ────────────────���────────────────────────
+        # The signature is the one part of an APK a repackager must change.
+        # When the package name is exactly the real bank's package — or a
+        # typosquat that shares the bank's brand token — but the signing
+        # certificate differs from the measured official fingerprint, the APK
+        # is a modified/re-signed build even when permissions and code are
+        # otherwise identical (the common "repackaged twin" case).
+        match_type = candidate.get("_match_type")
+        impersonates_bank = (
+            match_type in ("exact", "typosquat", "code_clone")
+            or results.get("L2", {}).get("package_name_match") is True
+            or results.get("L2", {}).get("typosquat_detected") is True
+        )
+        resigned_clone = (
+            impersonates_bank
+            and l1.get("status") == "MISMATCH"
+            and l1.get("match") is False
+        )
+        tamper_floor = 0.0
+        if resigned_clone:
+            tamper_floor = 65.0
+            # Known-bad signing key, injected code or confirmed C2 make the
+            # clone operationally malicious, not merely re-signed.
+            if (
+                l1.get("known_malicious_cert")
+                or results.get("L2", {}).get("critical_permissions_injected")
+                or results.get("L3", {}).get("injected_classes_total")
+                or c2_confirmed
+            ):
+                tamper_floor = 85.0
+            tamper_risk = max(tamper_risk, tamper_floor)
+
         tamper_risk = max(0.0, min(100.0, round(tamper_risk, 2)))
 
-        twin_similarity = results.get("L4", {}).get("ui_similarity_score", 0.0)
-        if not twin_similarity and results.get("L4", {}).get("status") == "NO_REFERENCE":
-            twin_similarity = 0.0
+        # Prefer measured UI similarity; when no decoded resources are
+        # available (apktool absent) fall back to the class-inventory
+        # similarity so a byte-identical clone is not reported as 0%.
+        l4 = results.get("L4", {})
+        l3 = results.get("L3", {})
+        twin_similarity = 0.0
+        if l4.get("status") == "COMPLETED":
+            twin_similarity = l4.get("ui_similarity_score", 0.0)
+        elif l3.get("status") == "COMPLETED":
+            twin_similarity = l3.get("class_similarity_score", 0.0)
 
         injected_classes = results.get("L3", {}).get("injected_classes", [])
         c2_servers = [
             e["host"] for e in results.get("L5", {}).get("injected_endpoints", [])
-            if e.get("malicious")
+            if e.get("malicious") or e.get("suspicious")
         ]
 
-        return {
+        report = {
             "report_id": self._report_id(candidate),
             "matched_real_app": self._matched_label(candidate),
             "twin_similarity_score": float(twin_similarity),
@@ -99,6 +147,17 @@ class TwinScorer:
             "c2_servers": c2_servers[:20],
             "c2_confirmed": c2_confirmed,
         }
+        if resigned_clone:
+            impersonation = {
+                "exact": "Package name is identical to the official app",
+                "typosquat": "Package name impersonates the official app",
+                "code_clone": "Compiled code is byte-identical to the official app",
+            }.get(match_type, "Package impersonates the official app")
+            report["scorer_note"] = (
+                f"{impersonation} but the signing certificate differs — "
+                "re-signed clone; tamper risk raised to at least HIGH."
+            )
+        return report
 
     def _report_id(self, candidate: dict) -> str:
         return (

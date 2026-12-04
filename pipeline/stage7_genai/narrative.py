@@ -105,7 +105,14 @@ def build_evidence(analysis: dict) -> dict:
         "sha256": intake.get("sha256", ""),
         "risk_class": ml.get("risk_class", "UNKNOWN"),
         "confidence": ml.get("confidence", 0.0),
+        "score": ml.get("score"),
+        "method": ml.get("method"),
         "score_label": "uncalibrated heuristic score" if ml.get("method") == "rule_based" else "model confidence",
+        "score_text": (
+            f"{float(ml.get('score')):.1f}/100"
+            if ml.get("method") == "rule_based" and ml.get("score") is not None
+            else f"{float(ml.get('confidence', 0.0)):.1%}"
+        ),
         "probabilities": ml.get("probabilities") or {},
         "top_factors": top_factors,
         "twin": {
@@ -241,7 +248,7 @@ def build_template_narrative(evidence: dict, techniques: list[dict]) -> str:
     """Deterministic, evidence-driven narrative (no LLM required)."""
     pkg = evidence.get("package_name", "Unknown")
     risk = evidence.get("risk_class", "UNKNOWN")
-    confidence = evidence.get("confidence", 0.0)
+    score_text = evidence.get("score_text", "—")
     twin = evidence.get("twin") or {}
     injected = evidence.get("injected_classes") or []
     c2 = evidence.get("c2_servers") or []
@@ -296,10 +303,10 @@ def build_template_narrative(evidence: dict, techniques: list[dict]) -> str:
 
     return f"""EXECUTIVE SUMMARY
 The application '{pkg}' was classified as {risk} risk by the BankShield risk engine
-({evidence.get("score_label", "model confidence")} {confidence:.1%}). {_risk_description(risk)}
+({evidence.get("score_label", "model confidence")} {score_text}). {_risk_description(risk)}
 
 THREAT CLASSIFICATION
-Risk level: {risk} ({evidence.get("score_label", "model confidence")} {confidence:.1%}).
+Risk level: {risk} ({evidence.get("score_label", "model confidence")} {score_text}).
 {_risk_description(risk)}
 
 KEY TECHNICAL FINDINGS

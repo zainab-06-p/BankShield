@@ -70,8 +70,16 @@ async def _validate_and_queue(save_path: Path, job_id: str, file_name: str):
         )
 
     from pipeline.stage5_features.schema import has_current_schema
+    from pipeline.stage6_ml.predictor import cached_result_is_current
     if cached and not has_current_schema(cached.get("features")):
         cached = None  # Reanalyse old-schema results instead of bypassing the new model contract.
+
+    # Pre-fix rule-based results have no explicit `ml.score`; their verdicts were
+    # produced by the permission-gated scorer (real banks looked MEDIUM). Serve
+    # them from cache only if they were produced by the current scoring contract.
+    if cached and not cached_result_is_current(cached):
+        logger.info("Cached result predates the corroboration-gated scorer; re-analysing")
+        cached = None
 
     if cached:
         # Return the previously computed results — no re-analysis.

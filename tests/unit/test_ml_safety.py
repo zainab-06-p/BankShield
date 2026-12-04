@@ -57,6 +57,34 @@ def test_sensitive_permissions_alone_cannot_produce_malware_verdict():
     assert result["confidence_kind"] == "uncalibrated_heuristic"
 
 
+def test_real_bank_sms_permissions_are_not_a_trojan_verdict():
+    from pipeline.stage2_static.permission_analyzer import classify_permissions
+
+    perms = ["android.permission.READ_SMS", "android.permission.RECEIVE_SMS",
+             "android.permission.READ_CONTACTS", "android.permission.CAMERA",
+             "android.permission.INTERNET"]
+    static = {"permissions": classify_permissions(perms),
+              "certificate": {"is_self_signed": False, "is_debug_cert": False},
+              "manifest": {"package_name": "com.sbi.lotus"}}
+    result = rule_based_predict(FeatureExtractor().extract(static=static))
+    assert result["risk_class"] == "LOW"
+
+
+def test_corroborated_clone_evidence_is_not_capped_at_medium():
+    from pipeline.stage2_static.permission_analyzer import classify_permissions
+
+    perms = ["android.permission.READ_SMS", "android.permission.RECEIVE_SMS",
+             "android.permission.SEND_SMS", "android.permission.BIND_ACCESSIBILITY_SERVICE",
+             "android.permission.SYSTEM_ALERT_WINDOW"]
+    static = {"permissions": classify_permissions(perms),
+              "certificate": {"is_self_signed": True, "is_debug_cert": True},
+              "manifest": {"package_name": "com.sbi.lotus"},
+              "strings": {"findings": {"otp_regex": ["otp"], "base64_payload": ["payload"]},
+                          "has_suspicious_urls": True}}
+    result = rule_based_predict(FeatureExtractor().extract(static=static))
+    assert result["risk_class"] in ("HIGH", "CRITICAL")
+
+
 def test_matching_cert_cannot_suppress_observed_exfiltration():
     v = FeatureExtractor().extract(twin={"levels": {"L1": {"status": "MATCH", "match": True}}},
                                    dynamic={"status": "COMPLETED", "data_exfiltrated": True, "c2_connections_count": 1})

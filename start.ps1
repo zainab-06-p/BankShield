@@ -42,6 +42,8 @@ foreach ($path in @($logDir, $uploadDir, $workDir)) {
 # The .env example uses Linux /tmp paths. Override them for Windows services.
 $env:APP_UPLOAD_DIR = $uploadDir
 $env:APP_WORK_DIR = $workDir
+# Allow large bank APKs (some are ~170 MB). Overrides any value in .env.
+$env:APP_MAX_APK_SIZE_MB = '250'
 
 if (-not (Test-LocalPort 27017)) {
     $mongoExe = (Get-Command mongod.exe -ErrorAction SilentlyContinue).Source
@@ -63,9 +65,11 @@ if (-not (Test-LocalPort 6379)) { throw "Redis did not start. Check $logDir\redi
 if (-not (Test-LocalPort 8000)) {
     Start-LoggedProcess 'backend' $pythonExe @('-m', 'uvicorn', 'backend.main:app', '--host', '127.0.0.1', '--port', '8000') $rootDir
 }
-if (-not (Test-LocalPort 5173)) {
-    Start-LoggedProcess 'frontend' $nodeExe @('node_modules/vite/bin/vite.js', '--host', '127.0.0.1') $frontendDir
+$frontendPort = 5173
+while (Test-LocalPort $frontendPort) {
+    $frontendPort++
 }
+Start-LoggedProcess 'frontend' $nodeExe @('node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', "$frontendPort") $frontendDir
 
 # The Celery worker has no listening port; inspect its command line so a
 # second invocation does not create another consumer of the same queue.
@@ -76,7 +80,7 @@ if (-not $workerExists) {
         '--loglevel=info', '--queues=analysis', '--concurrency=1', '--pool=solo') $rootDir
 }
 
-Write-Host 'Frontend: http://localhost:5173/'
+Write-Host "Frontend: http://localhost:$frontendPort/"
 Write-Host 'API docs: http://localhost:8000/docs'
 Write-Host 'Health:   http://localhost:8000/health'
 Write-Host "Logs:     $logDir"

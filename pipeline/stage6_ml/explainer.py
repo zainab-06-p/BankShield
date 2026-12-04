@@ -13,7 +13,7 @@ from __future__ import annotations
 import numpy as np
 
 from pipeline.stage5_features.extractor import FEATURE_NAMES, validate_feature_vector
-from pipeline.stage6_ml.predictor import CLASSES, load_ensemble
+from pipeline.stage6_ml.predictor import CLASSES, load_ensemble, model_feature_names
 from pipeline.stage6_ml.decision import apply_policy
 
 
@@ -34,7 +34,9 @@ def explain(feature_vector, models_dir, top_k: int = 8) -> dict | None:
         rf, xgb, meta, metadata = load_ensemble(models_dir)
         arr = np.asarray(feature_vector, dtype=np.float32).reshape(-1)
         validate_feature_vector(arr)
-        X = arr.reshape(1, -1)
+        # The base models may consume a subset of the current schema.
+        names = model_feature_names(metadata)
+        X = arr[[FEATURE_NAMES.index(name) for name in names]].reshape(1, -1)
 
         # The verdict comes from the fused stack (meta-learner over both base
         # models), so the attribution must explain *that* class, not just RF.
@@ -62,7 +64,7 @@ def explain(feature_vector, models_dir, top_k: int = 8) -> dict | None:
 
         contributions = [
             {"feature": name, "contribution": round(float(class_values[i]), 6)}
-            for i, name in enumerate(FEATURE_NAMES)
+            for i, name in enumerate(names)
         ]
         contributions.sort(key=lambda c: abs(c["contribution"]), reverse=True)
 

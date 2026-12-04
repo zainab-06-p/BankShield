@@ -71,7 +71,7 @@ Analyze the following Android APK threat intelligence data and write a complete 
 === ANALYSIS SUMMARY ===
 APK Package Name: {evidence.get('package_name', 'Unknown')}
 APK File: {evidence.get('file_name', 'Unknown')}
-Risk Classification: {evidence.get('risk_class', 'UNKNOWN')} ({evidence.get('score_label', 'model confidence')} {evidence.get('confidence', 0.0):.1%})
+Risk Classification: {evidence.get('risk_class', 'UNKNOWN')} ({evidence.get('score_label', 'model confidence')} {evidence.get('score_text', '—')})
 Matched Real PSB App: {twin.get('matched_real_app', 'No match found')}
 UI Similarity to Real App: {twin.get('twin_similarity', 0)}%
 

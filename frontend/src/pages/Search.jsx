@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, fmtBytes, fmtDate } from '../utils/api.js'
+import { api, fmtBytes, fmtDate, fmtRiskScore } from '../utils/api.js'
 import Badge from '../components/Badge.jsx'
 
 const SUGGESTIONS = ['HDFC', 'SBI', 'PhonePe', 'Paytm', 'self-signed', 'sms', 'banking', 'com.bankshield']
@@ -74,7 +74,7 @@ export default function Search() {
                 <tr>
                   <th>Package</th>
                   <th>Risk</th>
-                  <th>Confidence</th>
+                  <th>Score</th>
                   <th>Graph</th>
                   <th>File</th>
                   <th>Analyzed</th>
@@ -86,7 +86,10 @@ export default function Search() {
                   <tr key={r.job_id}>
                     <td className="mono">{r.package_name || r.file_name}</td>
                     <td><Badge status={r.risk_class} /></td>
-                    <td className="mono">{r.confidence ? (r.confidence * 100).toFixed(1) + '%' : '—'}</td>
+                    <td className="mono">
+                      {fmtRiskScore(r)}
+                      {r.method === 'rule_based' && <span className="faint"> (heuristic)</span>}
+                    </td>
                     <td>
                       {r.graph === 'COMPLETED' ? (
                         <span className="text-sm" style={{ color: 'var(--low)' }}>●</span>

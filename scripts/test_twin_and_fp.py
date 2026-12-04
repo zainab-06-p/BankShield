@@ -9,9 +9,15 @@ Run with:
 import sys
 from pathlib import Path
 
+try:  # Windows consoles default to cp1252 and cannot print the status icons.
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:  # pragma: no cover - older/interactive streams
+    pass
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from pipeline.stage2_static.permission_analyzer import classify_permissions
 from pipeline.stage3_twin.engine import AppTwinEngine, _brand_tokens
 from pipeline.stage5_features.extractor import FeatureExtractor, FEATURE_NAMES
 from pipeline.stage6_ml.predictor import rule_based_predict
@@ -36,12 +42,7 @@ def make_static(package_name, permissions=None, cert_fp="", is_self_signed=False
             "min_sdk": 21,
             "target_sdk": 33,
         },
-        "permissions": {
-            "CRITICAL": [p for p in perms if "SMS" in p or "ACCESSIBILITY" in p],
-            "HIGH": [p for p in perms if "READ_CONTACTS" in p or "GET_ACCOUNTS" in p],
-            "MEDIUM": [p for p in perms if "CAMERA" in p],
-            "LOW": [p for p in perms if "INTERNET" in p or "VIBRATE" in p],
-        },
+        "permissions": classify_permissions(perms),
         "certificate": {
             "sha256_fingerprint": cert_fp,
             "is_self_signed": is_self_signed,

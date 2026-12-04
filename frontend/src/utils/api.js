@@ -93,6 +93,16 @@ export function fmtBytes(n) {
   return `${n.toFixed(1)} ${u[i]}`
 }
 
+export function fmtRiskScore(r) {
+  if (!r) return '—'
+  // Rule-based results expose 0-100 risk points; the ensemble exposes a
+  // calibrated probability. Never present one as the other.
+  if (r.method === 'rule_based') {
+    return r.score == null ? 'heuristic' : `${Number(r.score).toFixed(1)} / 100`
+  }
+  return r.confidence ? `${(r.confidence * 100).toFixed(1)}%` : '—'
+}
+
 export function fmtDate(iso) {
   if (!iso) return '—'
   const d = new Date(iso)

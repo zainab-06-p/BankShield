@@ -43,7 +43,8 @@ class IOCExporter:
             "report_id": analysis.get("job_id", "N/A"),
             "generated_at": _now_iso(),
             "risk_score": ml.get("risk_class"),
-            "tamper_score": twin.get("tamper_risk_score", 0.0),
+            "tamper_score": twin.get("tamper_risk_score", 0.0) if twin.get("reference_available") is not False else None,
+            "tamper_measured": twin.get("reference_available") is not False,
             "file_name": intake.get("file_name", ""),
             "file_hashes": {
                 "md5": intake.get("md5", ""),

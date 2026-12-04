@@ -35,8 +35,11 @@ export function buildLocalGraph(report) {
     package_name: pkg,
     file_name: report?.intake?.file_name,
     risk_class: riskClass,
+    method: report?.ml?.method,
     confidence: report?.ml?.confidence,
+    score: report?.ml?.score,
     tamper_score: tamper,
+    tamper_measured: report?.twin?.reference_available !== false,
   })
 
   // ── Certificate node ──────────────────────────────────────────────────

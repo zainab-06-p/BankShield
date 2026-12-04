@@ -13,6 +13,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from backend.config import settings
 from pipeline.stage9_report.ioc_exporter import IOCExporter
 from pipeline.stage9_report.pdf_generator import ThreatReportPDF
 
@@ -36,7 +37,7 @@ def run_stage9_report(analysis: dict, *, report_dir: str | None = None) -> dict:
     """
     job_id = analysis.get("job_id", "unknown")
     if report_dir is None:
-        report_dir = str(Path("/tmp/bankshield/work") / job_id / "reports")
+        report_dir = str(Path(settings.app_work_dir) / job_id / "reports")
     out_dir = Path(report_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 

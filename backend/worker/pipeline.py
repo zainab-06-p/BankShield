@@ -32,7 +32,7 @@ from pipeline.stage5_features.extractor import (
 )
 from pipeline.stage5_features.schema import SCHEMA_HASH, SCHEMA_VERSION, has_current_schema
 from pipeline.stage6_ml.explainer import explain as explain_ml
-from pipeline.stage6_ml.predictor import MODEL_DIR, predict as predict_ml
+from pipeline.stage6_ml.predictor import MODEL_DIR, cached_result_is_current, predict as predict_ml
 from pipeline.stage7_genai.narrative import run_stage7_genai
 from pipeline.stage8_graph.runner import run_stage8_graph
 from pipeline.stage9_report.runner import run_stage9_report
@@ -66,7 +66,9 @@ def check_cache(sha256: str) -> dict | None:
     (identified by its SHA-256) has already been analyzed.
     """
     cached = get_sync_db()["analysis_results"].find_one({"sha256": sha256})
-    return cached if cached and has_current_schema(cached.get("features")) else None
+    if not cached or not has_current_schema(cached.get("features")):
+        return None
+    return cached if cached_result_is_current(cached) else None
 
 
 def _count_dex_files(apk_path: str) -> int:
@@ -211,17 +213,20 @@ def run_stage5_features(static: dict, twin: dict, dynamic: dict | None = None) -
 # ─────────────────────────────────────────────────────────────────────────────
 # STAGE 6 — ML Risk Scoring
 # ─────────────────────────────────────────────────────────────────────────────
-def run_stage6_ml(features: dict) -> dict:
+def run_stage6_ml(features: dict, vt: dict | None = None) -> dict:
     """Score the versioned feature vector into a 4-class risk verdict.
 
     Uses the stacked ensemble (RF + XGB + logistic meta-learner). If the
     trained artifacts are missing or cannot be loaded, a transparent
     rule-based scorer is used instead — the score always includes a
     ``method`` field so downstream consumers can see which path produced it.
+
+    VirusTotal is passed through as independent reputation evidence: positive
+    detections escalate the verdict, zero detections never downgrade it.
     """
     if not has_current_schema(features):
         raise ValueError("Feature schema mismatch; re-extract this APK")
-    prediction = predict_ml(features["feature_vector"])
+    prediction = predict_ml(features["feature_vector"], vt=vt)
     explanation = explain_ml(features["feature_vector"], MODEL_DIR) if prediction["method"] == "stacked_ensemble" else None
     model_meta = {
         "risk_class": prediction["risk_class"],
@@ -230,10 +235,15 @@ def run_stage6_ml(features: dict) -> dict:
         "method": prediction["method"],
         "model_version": prediction.get("model_version"),
         "confidence_kind": prediction.get("confidence_kind"),
+        "score": prediction.get("score"),
+        "scoring_version": prediction.get("scoring_version"),
+        "policy_adjustments": prediction.get("policy_adjustments") or [],
         "review_required": prediction.get("review_required", False),
         "fallback_reason": prediction.get("fallback_reason"),
         "scored_at": _now_iso(),
     }
+    if prediction.get("risk_class_source"):
+        model_meta["risk_class_source"] = prediction["risk_class_source"]
     if explanation is not None:
         model_meta["explanation"] = explanation
 
@@ -321,11 +331,12 @@ async def run_full_pipeline(apk_path: str, job_id: str, file_name: str, hashes: 
         # ── STAGE 6: ML Risk Scoring ────────────────────────────────────
         _update_progress(6, "ML_SCORING", 82, "Scoring app with ML risk model...")
         if settings.enable_ml_scoring and features.get("status") == "COMPLETED":
-            ml = await asyncio.to_thread(run_stage6_ml, features)
+            # VirusTotal is independent reputation evidence, not a gate: it is
+            # passed into Stage 6 so positive detections can escalate the final
+            # verdict, while zero detections never veto the model's verdict on
+            # a previously unseen APK.
+            ml = await asyncio.to_thread(run_stage6_ml, features, vt)
             analysis["ml"] = ml
-
-            # VirusTotal is supporting reputation evidence. Zero detections
-            # cannot veto a model verdict on a previously unseen APK.
 
         else:
             ml = {"status": "DISABLED"}
